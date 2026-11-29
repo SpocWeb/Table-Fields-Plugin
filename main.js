@@ -71,7 +71,7 @@ function parseConfigBlock(raw) {
 				.map((s) => s.trim().replace(/^"|"$/g, ""))
 				.filter((s) => s.length > 0);
 		}
-		cols.push({ name, type, options, unit: null, scale: null, description: null });
+		cols.push(withFilterFields({ name, type, options, unit: null, scale: null, description: null }));
 	}
 	return { id: idMatch ? idMatch[1] : null, version: vMatch ? vMatch[1] : "1", cols };
 }
@@ -159,13 +159,29 @@ function isTypeCells(cells) {
 	return cells.some((t) => t !== "") && cells.every((t) => t === "" || FIELD_TYPES.includes(t.toLowerCase()));
 }
 
-// A keyed config row cell without its mark: `unit:ms` or `scale:1000`.
-const KEYED_CELL_RE = /^(unit|scale):(.*)$/i;
+// A keyed config row cell without its mark: `unit:ms`, `scale:1000`, or a filter cell `h:<token>`,
+// `s:<token>` (`hide:` / `show:` the long names; a space after the colon is read).
+const KEYED_CELL_RE = /^(unit|scale|hide|show|h|s):(.*)$/i;
+
+// The filter of a keyed cell without its mark: "hide", "show", or null for another key.
+function filterKeyOf(key) {
+	const k = key.toLowerCase();
+	return k === "h" || k === "hide" ? "hide" : k === "s" || k === "show" ? "show" : null;
+}
+
+// Gives a column config its filter tokens col.hide and col.show, both []. They are the table's
+// filter state, not the column's definition, so they are not enumerable: JSON of a config and
+// object comparisons see only the definition (decision CF23), as the render key does (CF8).
+function withFilterFields(col) {
+	Object.defineProperty(col, "hide", { value: [], writable: true, enumerable: false, configurable: true });
+	Object.defineProperty(col, "show", { value: [], writable: true, enumerable: false, configurable: true });
+	return col;
+}
 
 // The column config from the header row, the type cells, the option rows' cells and the keyed
-// rows' cells (`unit:<u>`, `scale:<number>`; one config row per key).
+// rows' cells (`unit:<u>`, `scale:<number>`; one config row per key; `h:` / `s:` filter tokens).
 function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
-	const cols = headerCells.map((name, i) => ({
+	const cols = headerCells.map((name, i) => withFilterFields({
 		name: unescapePipes(name),
 		type: fieldType(typeCells[i]) || "text",
 		options: [],
@@ -185,7 +201,12 @@ function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 				return;
 			}
 			const value = unescapePipes(m[2]).trim();
-			if (m[1].toLowerCase() === "unit") {
+			const filter = filterKeyOf(m[1]);
+			if (filter !== null) {
+				if (value !== "") {
+					cols[i][filter].push(value);
+				}
+			} else if (m[1].toLowerCase() === "unit") {
 				cols[i].unit = value === "" ? null : value;
 			} else {
 				cols[i].scale = scaleOf(value);
@@ -221,30 +242,181 @@ const FILTER_PENDING = (part) => new Error("pending: plan table-column-filters "
 // The range kind of a column: "number" (int, float, currency, percentage, or an untyped column
 // whose non-blank data values are all numbers), "date", "timespan", or null (no ranges).
 function columnKind(col, values) {
-	throw FILTER_PENDING("P1");
+	const type = col && col.type ? col.type : "text";
+	if (["int", "float", "currency", "percentage"].includes(type)) {
+		return "number";
+	}
+	if (type === "date" || type === "timespan") {
+		return type;
+	}
+	if (type !== "text") {
+		return null;
+	}
+	const filled = (values || []).map((v) => (v || "").trim()).filter((v) => !isBlankConfigCell(v));
+	return filled.length > 0 && filled.every((v) => NUMBER_CELL_RE.test(v)) ? "number" : null;
+}
+
+// A cell text or range bound as a comparable value of its kind (numbers: the number, % ignored;
+// dates: UTC milliseconds, a date without time is midnight; timespans: seconds), or null.
+function kindValue(text, kind) {
+	const t = (text || "").trim();
+	if (kind === "number") {
+		const s = t.replace(/\s/g, "");
+		return NUMBER_CELL_RE.test(s) ? cellNumber(s) : null;
+	}
+	if (kind === "date") {
+		const m = DATE_RE.exec(t);
+		if (!m) {
+			return null;
+		}
+		const [y, mo, d] = m[1].split("-").map(Number);
+		const [hh, mm, ss] = (m[2] || "00:00:00").split(":").map(Number);
+		const ms = Date.UTC(y, mo - 1, d, hh, mm, ss || 0);
+		return Number.isFinite(ms) ? ms : null;
+	}
+	if (kind === "timespan") {
+		return parseTimespan(t);
+	}
+	return null;
+}
+
+// A range token of a range column as { upper, lower, upperText, lowerText } (a missing bound is null,
+// its text ""), or null when the token is no range: exactly one `>`, the text left of it the upper
+// bound, right of it the lower bound, at least one bound, each bound a value of the kind.
+function rangeOf(token, kind) {
+	if (!kind) {
+		return null;
+	}
+	const parts = token.split(">");
+	if (parts.length !== 2) {
+		return null;
+	}
+	const upperText = parts[0].trim();
+	const lowerText = parts[1].trim();
+	if (upperText === "" && lowerText === "") {
+		return null;
+	}
+	const upper = upperText === "" ? null : kindValue(upperText, kind);
+	const lower = lowerText === "" ? null : kindValue(lowerText, kind);
+	if ((upperText !== "" && upper === null) || (lowerText !== "" && lower === null)) {
+		return null;
+	}
+	return { upper, lower, upperText, lowerText };
+}
+
+// Whether a range has its bounds the wrong way round (smaller first, CF21).
+function isReversedRange(r) {
+	return r !== null && r.upper !== null && r.lower !== null && r.upper < r.lower;
 }
 
 // Whether a cell value matches one filter token in a column of the given kind.
 function tokenMatches(token, value, kind) {
-	throw FILTER_PENDING("P1");
+	const tok = (token || "").trim();
+	const v = (value || "").trim();
+	if (tok === NO_OPTION) {
+		return isBlankConfigCell(v);
+	}
+	const range = rangeOf(tok, kind);
+	if (range) {
+		const x = kindValue(v, kind);
+		if (x === null) {
+			return false;
+		}
+		const lower = isReversedRange(range) ? range.upper : range.lower;
+		const upper = isReversedRange(range) ? range.lower : range.upper;
+		return (lower === null || x >= lower) && (upper === null || x < upper);
+	}
+	if (kind) {
+		const a = kindValue(tok, kind);
+		const b = kindValue(v, kind);
+		if (a !== null && b !== null) {
+			return a === b;
+		}
+	}
+	return tok === v;
 }
 
 // Whether a cell value is shown under its column's col.hide / col.show.
 function cellVisible(value, col, kind) {
-	throw FILTER_PENDING("P1");
+	const hide = (col && col.hide) || [];
+	const show = (col && col.show) || [];
+	if (show.some((tok) => tokenMatches(tok, value, kind))) {
+		return true;
+	}
+	if (hide.length > 0) {
+		return !hide.some((tok) => tokenMatches(tok, value, kind));
+	}
+	return show.length === 0;
+}
+
+// The cell values (pipes unescaped) of column colIndex in the data rows of table t.
+function columnValues(lines, t, colIndex) {
+	const configLines = new Set(t.configLines || []);
+	const out = [];
+	for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
+		if (!configLines.has(ln)) {
+			out.push(unescapePipes(splitRowCells(lines[ln])[colIndex] || ""));
+		}
+	}
+	return out;
+}
+
+// The range kind of every column of table t (columnKind over its data values).
+function columnKinds(lines, t) {
+	return t.config.cols.map((col, i) => columnKind(col, columnValues(lines, t, i)));
 }
 
 // For the smart table t (findSmartTables entry) in lines: one boolean per data row (config rows
 // skipped, source order), true when every column shows the row's value.
 function visibleDataRows(lines, t) {
-	throw FILTER_PENDING("P1");
+	const filtered = [];
+	t.config.cols.forEach((col, i) => {
+		if ((col.hide && col.hide.length) || (col.show && col.show.length)) {
+			filtered.push({ col, i, kind: columnKind(col, columnValues(lines, t, i)) });
+		}
+	});
+	const configLines = new Set(t.configLines || []);
+	const out = [];
+	for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
+		if (configLines.has(ln)) {
+			continue;
+		}
+		const cells = splitRowCells(lines[ln]);
+		out.push(filtered.every((f) => cellVisible(unescapePipes(cells[f.i] || ""), f.col, f.kind)));
+	}
+	return out;
 }
+
+// A filter cell's source text split around its token: [before, token, after] (before holds the
+// padding, the mark, the key and the colon), or null when the cell is no filter cell.
+const FILTER_CELL_SRC_RE = /^(\s*__\s*(?:hide|show|h|s):\s*)(.*?)(\s*)$/i;
 
 // The lines with every reversed range of a range column's filter cells in table t written larger
 // bound first (`__h:2>5` -> `__h:5>2`); only the token text inside such a cell changes, key spelling
 // and padding stay. Returns { lines, changed } (a new array, changed line indices ascending).
 function fixedFilterRows(lines, t) {
-	throw FILTER_PENDING("P1");
+	const out = lines.slice();
+	const changed = [];
+	const kinds = columnKinds(lines, t);
+	for (const ln of (t.configLines || []).slice().sort((a, b) => a - b)) {
+		const text = lines[ln];
+		const cells = getCellRanges(text, 0);
+		let next = text;
+		for (let i = cells.length - 1; i >= 0; i--) {
+			const m = FILTER_CELL_SRC_RE.exec(cells[i].text);
+			const range = m && kinds[i] ? rangeOf(m[2], kinds[i]) : null;
+			if (!isReversedRange(range)) {
+				continue;
+			}
+			const cell = m[1] + range.lowerText + ">" + range.upperText + m[3];
+			next = next.slice(0, cells[i].from) + cell + next.slice(cells[i].to);
+		}
+		if (next !== text) {
+			out[ln] = next;
+			changed.push(ln);
+		}
+	}
+	return { lines: out, changed };
 }
 
 // Ascending cut values that divide the values of a range column (numbers: plain numbers, dates:
@@ -304,7 +476,7 @@ function parseMarkedRows(lines, headerLine, lastRowLine, allowNoType = false) {
 	for (let ln = headerLine + 2; ln <= lastRowLine; ln++) {
 		if (isMarkedRow(lines[ln])) configLines.push(ln);
 	}
-	const keyedLines = configLines.filter((ln) => unmarkedCells(lines[ln]).some((c) => KEYED_CELL_RE.test(c)));
+	const keyedLines = configLines.filter((ln) => isKeyedRow(lines[ln]));
 	const found = configLines.find((ln) => !keyedLines.includes(ln) && isTypeCells(typeCellsOf(lines[ln])));
 	if (found === undefined && !(allowNoType && configLines.length > 0)) return null;
 	const typeLine = found === undefined ? null : found;
@@ -330,7 +502,15 @@ function parsePositionalRows(lines, headerLine, lastRowLine) {
 	for (let ln = typeLine + 1; ln < endLine; ln++) optionRows.push(splitRowCells(lines[ln]));
 	const configLines = [];
 	for (let ln = typeLine; ln <= endLine; ln++) configLines.push(ln);
-	return { config: configOf(splitRowCells(lines[headerLine]), types, optionRows), typeLine, configLines, marked: false };
+	// Keyed __ rows (filters, unit, scale) after the end row are config rows too.
+	const keyedRows = [];
+	for (let ln = endLine + 1; ln <= lastRowLine; ln++) {
+		if (isMarkedRow(lines[ln]) && isKeyedRow(lines[ln])) {
+			configLines.push(ln);
+			keyedRows.push(unmarkedCells(lines[ln]));
+		}
+	}
+	return { config: configOf(splitRowCells(lines[headerLine]), types, optionRows, keyedRows), typeLine, configLines, marked: false };
 }
 
 // The type rows of the table at headerLine..lastRowLine: marked, else the older positional
@@ -401,9 +581,33 @@ function resolveTableConfig(lines, headerLine, lastRowLine) {
 	}
 	const comment = findCommentAbove(lines, headerLine);
 	if (comment && comment.config.cols.length > 0) {
-		return { config: comment.config, configLines: [], typeLine: null, marked: false, comment, meta: null };
+		// Keyed __ rows (filters, unit, scale) also apply here; type and options stay the comment's (CF7).
+		const keyed = parseMarkedRows(lines, headerLine, lastRowLine, true);
+		const configLines = keyed ? keyed.configLines.filter((ln) => isKeyedRow(lines[ln])) : [];
+		if (configLines.length > 0) {
+			comment.config.cols.forEach((col, i) => {
+				const k = keyed.config.cols[i];
+				if (!k) {
+					return;
+				}
+				col.hide = k.hide;
+				col.show = k.show;
+				if (k.unit !== null) {
+					col.unit = k.unit;
+				}
+				if (k.scale !== null) {
+					col.scale = k.scale;
+				}
+			});
+		}
+		return { config: comment.config, configLines, typeLine: null, marked: false, comment, meta: null };
 	}
 	return null;
+}
+
+// Whether a config row is a keyed row: any of its cells is keyed (`__unit:`, `__h:`, ...).
+function isKeyedRow(line) {
+	return unmarkedCells(line).some((c) => KEYED_CELL_RE.test(c));
 }
 
 // Merges a metadata table into a config by column name: the __ rows win for type (a cell that
