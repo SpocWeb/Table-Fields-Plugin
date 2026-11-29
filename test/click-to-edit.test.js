@@ -16,7 +16,7 @@ class RangeSetBuilder {
 	finish() { return this.added; }
 }
 const Decoration = { none: "none", replace: (spec) => spec };
-const { sourcePosOfClick, cellSourcePos, buildSmartTableDecorations } = loadPlugin({ RangeSetBuilder, Decoration });
+const { clickedCellOf, cellSourcePos, buildSmartTableDecorations, liveTableCell } = loadPlugin({ RangeSetBuilder, Decoration });
 
 // Fake element: `closest` finds itself or the given ancestors by a tiny selector check.
 function element(tag, attrs = {}, parent = null) {
@@ -38,27 +38,64 @@ function element(tag, attrs = {}, parent = null) {
 	return el;
 }
 
-test("a left click on cell text moves the cursor to the cell's source", () => {
-	const td = element("td", { "data-tf-pos": "42" });
+const cellAttrs = { "data-tf-k": "3", "data-tf-col": "1" };
+
+test("a left click on cell text finds the cell's data row and column", () => {
+	const td = element("td", cellAttrs);
 	const span = element("span", {}, td);
-	assert.strictEqual(sourcePosOfClick({ button: 0, target: span }), 42);
+	assert.deepStrictEqual(JSON.parse(JSON.stringify(clickedCellOf({ button: 0, target: span }))), { row: 3, col: 1 });
 });
 
 test("clicks on a checkbox, dropdown or link are left to them", () => {
-	const td = element("td", { "data-tf-pos": "42" });
+	const td = element("td", cellAttrs);
 	for (const tag of ["input", "select", "a", "button"]) {
-		assert.strictEqual(sourcePosOfClick({ button: 0, target: element(tag, {}, td) }), null, tag);
+		assert.strictEqual(clickedCellOf({ button: 0, target: element(tag, {}, td) }), null, tag);
 	}
 });
 
 test("right and middle clicks do not enter editing", () => {
-	const td = element("td", { "data-tf-pos": "42" });
-	assert.strictEqual(sourcePosOfClick({ button: 2, target: td }), null);
-	assert.strictEqual(sourcePosOfClick({ button: 1, target: td }), null);
+	const td = element("td", cellAttrs);
+	assert.strictEqual(clickedCellOf({ button: 2, target: td }), null);
+	assert.strictEqual(clickedCellOf({ button: 1, target: td }), null);
 });
 
 test("a click outside any cell does nothing", () => {
-	assert.strictEqual(sourcePosOfClick({ button: 0, target: element("div") }), null);
+	assert.strictEqual(clickedCellOf({ button: 0, target: element("div") }), null);
+});
+
+// A fake editor state over the given lines, cursor at the end.
+function stateOf(lines) {
+	const doc = lines.join("\n");
+	const starts = [];
+	let pos = 0;
+	for (const l of lines) { starts.push(pos); pos += l.length + 1; }
+	return {
+		field: () => true,
+		doc: { toString: () => doc, line: (n) => ({ from: starts[n - 1], to: starts[n - 1] + lines[n - 1].length, text: lines[n - 1] }) },
+		selection: { main: { from: doc.length, to: doc.length } },
+	};
+}
+
+test("a cell is found in the current text: data rows skip config rows, the native row counts them", () => {
+	const lines = ["intro", "", "| Task | Done |", "| ---- | ---- |", "| __text | __ |", "| a | [x] |", "| b | [ ] |", "", "after"];
+	const state = stateOf(lines);
+	const doc = state.doc.toString();
+	const inTable = doc.indexOf("| Task");
+	const live = liveTableCell(state, inTable, 1, 1);
+	assert.strictEqual(live.cell.text.trim(), "[ ]");
+	assert.strictEqual(live.nativeRow, 2); // type row, a, b
+	assert.strictEqual(liveTableCell(state, inTable, -1, 0).cell.text.trim(), "Task");
+	assert.strictEqual(liveTableCell(state, inTable, 2, 0), null); // no third data row
+	assert.strictEqual(liveTableCell(state, 0, 0, 0), null); // not in a table
+});
+
+test("after an edit above the table the same data row resolves to its new offsets", () => {
+	const before = stateOf(["x", "", "| Task | Done |", "| ---- | ---- |", "| __text | __ |", "| a | [x] |"]);
+	const after = stateOf(["longer intro", "", "| Task | Done |", "| ---- | ---- |", "| __text | __ |", "| a | [x] |"]);
+	const a = liveTableCell(before, before.doc.toString().indexOf("| Task"), 0, 1).cell;
+	const b = liveTableCell(after, after.doc.toString().indexOf("| Task"), 0, 1).cell;
+	assert.strictEqual(b.from - a.from, "longer intro".length - 1);
+	assert.strictEqual(after.doc.toString().slice(b.from, b.to).trim(), "[x]");
 });
 
 test("the cursor goes after the cell's padding space", () => {

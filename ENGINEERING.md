@@ -109,6 +109,12 @@ comment.
   scroll only re-selects which cached widgets show. A widget computes its `rows` lazily.
 - `SmartTableWidget.toDOM` builds the first `FIRST_ROWS` rows at once and the rest in `SLICE_MS` slices of
   later frames (cancelled in `destroy`); text cells without Markdown hints skip `MarkdownRenderer`.
+- A tick, a dropdown choice, a sort or an edit above the table gives a new widget, but its `updateDOM`
+  patches the old DOM (`changedCells`: only cells whose text changed are drawn again) as long as the
+  columns (`renderKeyOf`) and the number of data rows stay; so the block never shrinks to its first rows
+  and the editor does not jump. Cells carry only their data row and column (`data-tf-k`, `data-tf-col`);
+  controls and click-to-edit look up the source range when used (`liveTableCell`), and `dom.tfWidget` is
+  the widget the DOM currently shows.
 - `revealSelectionPlugin`: when a selection lands in a table whose widget just stepped aside (Ctrl+F hit),
   it scrolls the hit into view after the layout settled, because the editor had computed its scroll
   target from the widget's height.

@@ -1284,8 +1284,16 @@ function renderCellMarkdown(td, text, md) {
 
 // Render a single interactive/formatted cell into `td` for the Live Preview widget.
 // `md` is { app, sourcePath, component } for Markdown rendering of text cells, or null.
-function renderWidgetCell(td, col, cell, view, md) {
+// `resolve()` gives the cell's current source range when a control writes back (the widget keeps
+// its DOM across edits, so the range seen at render time may have moved); without it, `cell`.
+function renderWidgetCell(td, col, cell, view, md, resolve = null) {
 	const raw = unescapePipes((cell.text || "").trim());
+	const write = (value) => {
+		const target = resolve ? resolve() : cell;
+		if (target) {
+			dispatchCell(view, target, value);
+		}
+	};
 	switch (col.type) {
 		case "checkbox": {
 			if (!CHECKBOX_RE.test(raw)) { td.textContent = raw; return; }
@@ -1293,7 +1301,7 @@ function renderWidgetCell(td, col, cell, view, md) {
 			input.checked = isChecked(raw);
 			input.classList.add("tf-checkbox");
 			td.classList.add("tf-cell-center");
-			input.addEventListener("change", () => dispatchCell(view, cell, input.checked ? "[x]" : "[ ]"));
+			input.addEventListener("change", () => write(input.checked ? "[x]" : "[ ]"));
 			break;
 		}
 		case "select": {
@@ -1306,7 +1314,7 @@ function renderWidgetCell(td, col, cell, view, md) {
 				if (o === raw) opt.selected = true;
 			}
 			td.appendChild(select);
-			select.addEventListener("change", () => dispatchCell(view, cell, select.value));
+			select.addEventListener("change", () => write(select.value));
 			break;
 		}
 		case "currency": {
@@ -1347,13 +1355,11 @@ function renderWidgetCell(td, col, cell, view, md) {
 	}
 }
 
-// Attribute on a widget cell holding the document offset its click moves the cursor to.
-const SOURCE_POS_ATTR = "data-tf-pos";
-
-// Attributes on a widget cell locating the same cell in Obsidian's rendered table:
-// row -1 is the header, 0.. the body rows in source order (config rows included).
-const NATIVE_ROW_ATTR = "data-tf-row";
-const NATIVE_COL_ATTR = "data-tf-col";
+// Attributes on a widget cell: its data row (-1 the header, 0.. the data rows in source order,
+// config rows not counted) and its column. Source offsets are looked up when needed
+// (liveTableCell), because the widget keeps its DOM while the text around it changes.
+const ROW_ATTR = "data-tf-k";
+const COL_ATTR = "data-tf-col";
 
 // Where a click on a cell puts the cursor: at its text, after the padding space.
 function cellSourcePos(cell) {
@@ -1361,23 +1367,123 @@ function cellSourcePos(cell) {
 	return Math.min(cell.from + lead, cell.to);
 }
 
-// The document offset a mousedown in the widget should move the cursor to, or null for a
+// The cell { row, col } a mousedown in the widget hits (row -1 the header), or null for a
 // click that is not a left click or that lands on a checkbox, dropdown, link or button.
-function sourcePosOfClick(evt) {
+function clickedCellOf(evt) {
 	if (evt.button !== 0) return null;
 	const target = evt.target;
 	if (!target || !target.closest || target.closest("input, select, a, button")) return null;
-	const cell = target.closest("[" + SOURCE_POS_ATTR + "]");
+	const cell = target.closest("[" + ROW_ATTR + "]");
 	if (!cell) return null;
-	const pos = Number(cell.getAttribute(SOURCE_POS_ATTR));
-	return Number.isFinite(pos) ? pos : null;
+	const row = Number(cell.getAttribute(ROW_ATTR));
+	const col = Number(cell.getAttribute(COL_ATTR));
+	return Number.isFinite(row) && Number.isFinite(col) ? { row, col } : null;
+}
+
+// The 0-based source line of data row `row` (-1 the header) of table t, or -1 when there is none.
+function dataLineOf(t, row) {
+	if (row < 0) return t.headerLine;
+	const configLines = new Set(t.configLines);
+	let k = 0;
+	for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
+		if (configLines.has(ln)) continue;
+		if (k === row) return ln;
+		k++;
+	}
+	return -1;
+}
+
+// Cell `col` of data row `row` (-1 the header) of the smart table that holds document position
+// `pos`, in the current state: { cell: { text, from, to }, item, nativeRow } (nativeRow: the row
+// in Obsidian's own table, -1 the header, config rows counted), or null when there is none.
+function liveTableCell(state, pos, row, col) {
+	const item = smartTablesOf(state).tables.find((x) => pos >= x.from && pos <= x.to);
+	if (!item) return null;
+	const ln = dataLineOf(item.t, row);
+	if (ln < 0) return null;
+	const line = state.doc.line(ln + 1);
+	const cell = getCellRanges(line.text, line.from)[col];
+	if (!cell) return null;
+	return { cell, item, nativeRow: row < 0 ? -1 : ln - (item.t.headerLine + 2) };
+}
+
+// liveTableCell for a cell of the widget whose DOM is `dom`.
+function widgetCell(view, dom, row, col) {
+	let pos;
+	try {
+		pos = view.posAtDOM(dom);
+	} catch (e) {
+		return null;
+	}
+	return liveTableCell(view.state, pos, row, col);
+}
+
+// The part of a widget's data that decides how its cells look: the columns' names, types,
+// options, tooltips and float decimals. Two widgets with the same key draw equal cells equally.
+function renderKeyOf(data) {
+	return data.config.cols.map((c) => [c.name, c.type, (c.options || []).join("\u0001"), headerTooltip(c), c.decimals === undefined ? "" : c.decimals].join("\u0002")).join("\u0003");
+}
+
+// The cells to draw again when a widget's rows change from oldRows to newRows (same count):
+// [{ row, col }] for every cell whose text differs, and { row, col: -1 } for a row whose cell
+// count differs (the whole row is drawn again). Only rows below `built` exist in the DOM.
+function changedCells(oldRows, newRows, built = oldRows.length) {
+	const out = [];
+	const n = Math.min(built, oldRows.length, newRows.length);
+	for (let k = 0; k < n; k++) {
+		const a = oldRows[k].cells;
+		const b = newRows[k].cells;
+		if (a.length !== b.length) {
+			out.push({ row: k, col: -1 });
+			continue;
+		}
+		for (let c = 0; c < b.length; c++) {
+			if ((a[c].text || "").trim() !== (b[c].text || "").trim()) out.push({ row: k, col: c });
+		}
+	}
+	return out;
 }
 
 // Rows the widget builds before it returns, and the time one later frame spends on more rows.
 const FIRST_ROWS = 60;
 const SLICE_MS = 8;
 
+// One body row of the widget: data row k (0-based, config rows not counted) of the table.
+function renderWidgetRow(wrap, view, row, k) {
+	const tr = activeDocument.createElement("tr");
+	row.cells.forEach((cell, colIndex) => {
+		const td = activeDocument.createElement("td");
+		td.setAttribute(ROW_ATTR, String(k));
+		td.setAttribute(COL_ATTR, String(colIndex));
+		fillWidgetCell(wrap, view, td, k, colIndex, cell);
+		tr.appendChild(td);
+	});
+	return tr;
+}
+
+// Draws (or draws again) the cell of data row k and column colIndex into td; its controls write
+// to the cell's source range as it is when they are used.
+function fillWidgetCell(wrap, view, td, k, colIndex, cell) {
+	td.textContent = "";
+	td.className = "";
+	td.removeAttribute("title");
+	const col = wrap.tfWidget.data.config.cols[colIndex];
+	const md = wrap.tfMd || null;
+	const resolve = () => {
+		const live = widgetCell(view, wrap, k, colIndex);
+		return live ? live.cell : null;
+	};
+	if (col) {
+		renderWidgetCell(td, col, cell, view, md, resolve);
+	} else {
+		renderCellMarkdown(td, unescapePipes((cell.text || "").trim()), md);
+	}
+}
+
 // The block widget that renders a whole smart table interactively in Live Preview.
+// Its DOM outlives the widget object: a change of the table's text gives a new widget, which
+// patches the existing DOM (updateDOM) instead of building it again, so the block keeps its
+// height and the editor's scroll position stays. `dom.tfWidget` is the widget the DOM shows.
 class SmartTableWidget extends WidgetType {
 	constructor(data) {
 		super();
@@ -1386,9 +1492,38 @@ class SmartTableWidget extends WidgetType {
 	eq(other) {
 		return other && other.data && other.data.signature === this.data.signature;
 	}
+	// Patches the DOM of the previous widget of this table when only cell texts changed (same
+	// columns, same number of data rows): only the changed cells are drawn again. Otherwise
+	// returns false and the editor builds the DOM anew (toDOM).
+	updateDOM(dom, view) {
+		const old = dom.tfWidget;
+		if (!old || renderKeyOf(old.data) !== renderKeyOf(this.data) || old.data.rows.length !== this.data.rows.length) {
+			return false;
+		}
+		const tbody = dom.querySelector("tbody");
+		if (!tbody) {
+			return false;
+		}
+		const changes = changedCells(old.data.rows, this.data.rows, dom.tfBuilt || 0);
+		dom.tfWidget = this;
+		for (const ch of changes) {
+			const tr = tbody.rows[ch.row];
+			if (!tr) {
+				continue;
+			}
+			const row = this.data.rows[ch.row];
+			if (ch.col < 0) {
+				tr.replaceWith(renderWidgetRow(dom, view, row, ch.row));
+			} else if (tr.cells[ch.col]) {
+				fillWidgetCell(dom, view, tr.cells[ch.col], ch.row, ch.col, row.cells[ch.col]);
+			}
+		}
+		return true;
+	}
 	toDOM(view) {
 		const wrap = activeDocument.createElement("div");
 		wrap.className = "tf-lp-wrap";
+		wrap.tfWidget = this;
 
 		// Render context for Markdown text cells; the component owns the rendered
 		// children and is unloaded in destroy().
@@ -1400,6 +1535,7 @@ class SmartTableWidget extends WidgetType {
 			component.load();
 			wrap.tfComponent = component;
 			md = { app, sourcePath: info.file ? info.file.path : "", component };
+			wrap.tfMd = md;
 			// ignoreEvent() keeps the editor from handling clicks, so open internal links here.
 			wrap.addEventListener("click", (evt) => {
 				const a = evt.target.closest && evt.target.closest("a.internal-link");
@@ -1413,17 +1549,16 @@ class SmartTableWidget extends WidgetType {
 		// table editor: the widget steps aside for this table (editedTableField), and the click
 		// is repeated on the same cell of Obsidian's table so its cell editor opens there.
 		wrap.addEventListener("mousedown", (evt) => {
-			const pos = sourcePosOfClick(evt);
-			if (pos === null) return;
+			const hit = clickedCellOf(evt);
+			if (hit === null) return;
+			const live = widgetCell(view, wrap, hit.row, hit.col);
+			if (!live) return;
 			evt.preventDefault();
-			const cellEl = evt.target.closest("[" + SOURCE_POS_ATTR + "]");
-			const nativeRow = Number(cellEl.getAttribute(NATIVE_ROW_ATTR));
-			const nativeCol = Number(cellEl.getAttribute(NATIVE_COL_ATTR));
-			const range = { from: this.data.from, to: this.data.to, since: Date.now() };
-			view.dispatch({ effects: editTable.of(range), selection: { anchor: pos } });
+			const range = { from: live.item.from, to: live.item.to, since: Date.now() };
+			view.dispatch({ effects: editTable.of(range), selection: { anchor: cellSourcePos(live.cell) } });
 			requestAnimationFrame(() => {
-				if (!clickNativeCell(view, range, nativeRow, nativeCol)) {
-					console.warn("[tf] click to edit: cell", nativeRow, nativeCol, "not found in Obsidian's table");
+				if (!clickNativeCell(view, range, live.nativeRow, hit.col)) {
+					console.warn("[tf] click to edit: cell", live.nativeRow, hit.col, "not found in Obsidian's table");
 				}
 			});
 		});
@@ -1432,19 +1567,18 @@ class SmartTableWidget extends WidgetType {
 
 		const thead = activeDocument.createElement("thead");
 		const htr = activeDocument.createElement("tr");
-		const headerCells = this.data.headerCells || [];
 		this.data.config.cols.forEach((col, colIndex) => {
 			const th = activeDocument.createElement("th");
 			th.textContent = col.name;
 			th.classList.add("tf-th");
-			if (headerCells[colIndex]) th.setAttribute(SOURCE_POS_ATTR, String(cellSourcePos(headerCells[colIndex])));
-			th.setAttribute(NATIVE_ROW_ATTR, "-1");
-			th.setAttribute(NATIVE_COL_ATTR, String(colIndex));
+			th.setAttribute(ROW_ATTR, "-1");
+			th.setAttribute(COL_ATTR, String(colIndex));
 			const tip = headerTooltip(col);
 			th.setAttr("title", (tip !== "" ? tip + "\n" : "") + "Right-click to set column type or sort");
 			th.addEventListener("contextmenu", (evt) => {
 				evt.preventDefault();
-				this.showColumnMenu(view, colIndex, col, evt);
+				const current = wrap.tfWidget;
+				current.showColumnMenu(view, colIndex, current.data.config.cols[colIndex], evt);
 			});
 			htr.appendChild(th);
 		});
@@ -1452,39 +1586,27 @@ class SmartTableWidget extends WidgetType {
 		table.appendChild(thead);
 
 		const tbody = activeDocument.createElement("tbody");
-		const rows = this.data.rows;
-		const renderRow = (row) => {
-			const tr = activeDocument.createElement("tr");
-			row.cells.forEach((cell, colIndex) => {
-				const col = this.data.config.cols[colIndex];
-				const td = activeDocument.createElement("td");
-				td.setAttribute(SOURCE_POS_ATTR, String(cellSourcePos(cell)));
-				// Obsidian's table shows every source row, config rows included.
-				td.setAttribute(NATIVE_ROW_ATTR, String(row.line - (this.data.headerLine + 2)));
-				td.setAttribute(NATIVE_COL_ATTR, String(colIndex));
-				if (col) renderWidgetCell(td, col, cell, view, md);
-				else renderCellMarkdown(td, unescapePipes((cell.text || "").trim()), md);
-				tr.appendChild(td);
-			});
-			return tr;
-		};
 		// The first rows are built at once, the rest in time-boxed slices of later frames, so a
-		// large table shows up (and the editor stays responsive) before every row exists.
-		let next = 0;
+		// large table shows up (and the editor stays responsive) before every row exists. Each
+		// slice reads the rows of the widget the DOM shows now (updateDOM may have replaced it).
+		wrap.tfBuilt = 0;
+		const rowCount = () => wrap.tfWidget.data.rows.length;
 		const renderSlice = (budgetMs, maxRows) => {
+			const rows = wrap.tfWidget.data.rows;
 			const start = performance.now();
 			const frag = activeDocument.createDocumentFragment();
-			while (next < rows.length && next < maxRows && performance.now() - start < budgetMs) {
-				frag.appendChild(renderRow(rows[next++]));
+			while (wrap.tfBuilt < rows.length && wrap.tfBuilt < maxRows && performance.now() - start < budgetMs) {
+				frag.appendChild(renderWidgetRow(wrap, view, rows[wrap.tfBuilt], wrap.tfBuilt));
+				wrap.tfBuilt++;
 			}
 			tbody.appendChild(frag);
 		};
 		renderSlice(Infinity, FIRST_ROWS);
-		if (next < rows.length) {
+		if (wrap.tfBuilt < rowCount()) {
 			const step = () => {
 				wrap.tfFrame = 0;
-				renderSlice(SLICE_MS, rows.length);
-				if (next < rows.length) {
+				renderSlice(SLICE_MS, rowCount());
+				if (wrap.tfBuilt < rowCount()) {
 					wrap.tfFrame = requestAnimationFrame(step);
 				}
 				view.requestMeasure(); // the block grew: let the editor re-measure its height
