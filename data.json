@@ -1,0 +1,7 @@
+{
+  "tabPadding": true,
+  "filterMaxValues": 25,
+  "stickyHeader": true,
+  "stickyMode": "pane",
+  "paneMaxHeight": 80
+}
