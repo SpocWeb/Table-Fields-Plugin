@@ -1471,12 +1471,17 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 			if (!info) return; // cannot locate the source lines
 			const lines = info.text.split("\n");
 			for (const table of tables) {
-				const resolved = resolveTable(lines, info.lineStart, lastTableRow(lines, info.lineStart));
+				const lastRowLine = lastTableRow(lines, info.lineStart);
+				const resolved = resolveTable(lines, info.lineStart, lastRowLine);
 				if (!resolved) continue; // plain table -> untouched
 				const config = resolved.config;
 				// Type, option and end rows render as body rows (anywhere after a sort): hide
 				// them, but keep counting them so rowIndex still maps to lineStart + 2 + rowIndex.
 				const configLines = new Set(resolved.configLines);
+				// Rows the column filters hide (one entry per data row), null while none is filtered.
+				const t = Object.assign({ headerLine: info.lineStart, lastRowLine }, resolved);
+				const visible = config.cols.some(isFiltered) ? visibleDataRows(lines, t) : null;
+				let dataRow = 0;
 
 				table.classList.add("tf-table");
 				const rows = Array.from(table.querySelectorAll("tbody tr"));
@@ -1485,6 +1490,10 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 						tr.classList.add("tf-config-row");
 						return;
 					}
+					if (visible && !visible[dataRow]) {
+						tr.classList.add("tf-filtered");
+					}
+					dataRow++;
 					const cells = Array.from(tr.children).filter((c) => c.tagName === "TD");
 					cells.forEach((td, colIndex) => {
 						const col = config.cols[colIndex];
@@ -1493,10 +1502,106 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 					});
 				});
 				decorateHeaderCells(table, config);
+				Array.from(table.querySelectorAll("thead th")).forEach((th, colIndex) => {
+					if (config.cols[colIndex]) {
+						addFunnel(th, config.cols[colIndex], (funnel) => this.openReadingFilter(el, ctx, colIndex, funnel));
+					}
+				});
+				if (table.parentElement) {
+					showFilterCount(table.parentElement, table, visible);
+				}
+				this.keepTickedRow(el, ctx, info, table);
 			}
 		} catch (e) {
 			console.error("[tf] enhanceTables error:", e);
 		}
+	}
+
+	// Reading view: remembers where the row of a ticked box or changed dropdown is on screen, so the
+	// table Obsidian renders again after the write can be scrolled back to it (keepTickedRow).
+	rememberTickedRow(td, el, ctx, rowIndex) {
+		const info = ctx.getSectionInfo(el);
+		const scroller = td.closest(".markdown-preview-view");
+		this.tickedRow = info && scroller
+			? { path: ctx.sourcePath, line: info.lineStart + 2 + rowIndex, top: td.getBoundingClientRect().top, scroller, at: Date.now() }
+			: null;
+	}
+
+	// Reading view: after a tick, Obsidian renders the table's section again and the ticked row
+	// landed lower than it was (about 95 px, measured 2026-11-29). When this table holds the row
+	// ticked a moment ago, the view is scrolled so the row is where it was, once it is laid out and
+	// again on the next frames (Obsidian may still settle the section heights).
+	keepTickedRow(el, ctx, info, table) {
+		const a = this.tickedRow;
+		if (!a || a.path !== ctx.sourcePath || Date.now() - a.at > 3000 || this.keepTickedRowOff) {
+			return;
+		}
+		const tr = table.querySelectorAll("tbody tr")[a.line - info.lineStart - 2];
+		if (!tr || a.line < info.lineStart + 2) {
+			return;
+		}
+		let frames = 0;
+		const fix = () => {
+			if (tr.isConnected && a.scroller.isConnected) {
+				const shift = tr.getBoundingClientRect().top - a.top;
+				if (Math.abs(shift) >= 1) {
+					a.scroller.scrollTop += shift;
+				}
+			}
+			if (++frames < 10 && this.tickedRow === a) {
+				requestAnimationFrame(fix);
+			}
+		};
+		requestAnimationFrame(fix);
+	}
+
+	// Reading view: opens the filter popup of column colIndex of the table in section el.
+	openReadingFilter(el, ctx, colIndex, funnel) {
+		const info = ctx.getSectionInfo(el);
+		if (!info) {
+			return;
+		}
+		const lines = info.text.split("\n");
+		const t = findSmartTables(info.text).find((x) => x.headerLine === info.lineStart);
+		if (!t) {
+			return;
+		}
+		openFilterPopup(funnel, lines, t, colIndex, (result) => this.writeReadingFilter(el, ctx, colIndex, result));
+	}
+
+	// Reading view: writes a column's filter rows, as writeBackCell writes a cell: through the open
+	// editor of the note (one transaction, tab padded when that setting is on), else vault.process.
+	writeReadingFilter(el, ctx, colIndex, result) {
+		const info = ctx.getSectionInfo(el); // fresh lookup: line numbers may have drifted
+		if (!info) {
+			new Notice("Table Fields: could not locate table source.");
+			return;
+		}
+		const rewrite = (lines) => {
+			const t = findSmartTables(lines.join("\n")).find((x) => x.headerLine === info.lineStart);
+			return t ? { t, changed: linesWithFilter(lines, t, colIndex, result, activeSettings.tabPadding) } : null;
+		};
+		const editor = noteEditor(this.app, ctx);
+		if (editor) {
+			const r = rewrite(editor.getValue().split("\n"));
+			if (!r) {
+				return;
+			}
+			const text = r.changed.lines.slice(r.changed.from, r.changed.to + 1).join("\n");
+			const to = { line: r.t.lastRowLine, ch: editor.getLine(r.t.lastRowLine).length };
+			if (text !== editor.getRange({ line: r.t.headerLine, ch: 0 }, to)) {
+				editor.transaction({ changes: [{ from: { line: r.t.headerLine, ch: 0 }, to, text }] });
+			}
+			return;
+		}
+		const file = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
+		if (!file) {
+			return;
+		}
+		this.app.vault.process(file, (data) => {
+			const r = rewrite(data.split("\n"));
+			return r ? r.changed.lines.join("\n") : data;
+		});
 	}
 
 	enhanceCell(td, col, rowIndex, colIndex, el, ctx) {
@@ -1512,6 +1617,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 				td.classList.add("tf-cell-center");
 				// The element owns its listener: registerDomEvent would keep one per cell until unload.
 				input.addEventListener("change", () => {
+					this.rememberTickedRow(td, el, ctx, rowIndex);
 					this.writeBackCell(el, ctx, rowIndex, colIndex, input.checked ? "[x]" : "[ ]");
 				});
 				break;
@@ -1528,6 +1634,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 				td.textContent = "";
 				td.appendChild(select);
 				select.addEventListener("change", () => {
+					this.rememberTickedRow(td, el, ctx, rowIndex);
 					this.writeBackCell(el, ctx, rowIndex, colIndex, select.value);
 				});
 				break;
@@ -1594,9 +1701,8 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 			return parts.join("|");
 		};
 
-		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-		if (view && view.file && view.file.path === ctx.sourcePath && view.editor) {
-			const editor = view.editor;
+		const editor = noteEditor(this.app, ctx);
+		if (editor) {
 			if (dataLine >= editor.lineCount()) return;
 			const cur = editor.getLine(dataLine);
 			const next = apply(cur);
@@ -1682,6 +1788,18 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		);
 	}
 };
+
+// The editor to write a rendered table's change through: the active note's editor when it shows
+// the note of ctx in source or Live Preview mode, else null (write the file with vault.process).
+// In Reading view the editor is not used: Obsidian 1.15.1 neither saves nor renders a change made
+// through it there (measured 2026-11-29: view.data and the rendering kept the old text).
+function noteEditor(app, ctx) {
+	const view = app.workspace.getActiveViewOfType(MarkdownView);
+	if (!view || !view.file || view.file.path !== ctx.sourcePath || !view.editor) {
+		return null;
+	}
+	return typeof view.getMode === "function" && view.getMode() === "preview" ? null : view.editor;
+}
 
 // Reading view: a column with a description, unit or scale gets it as its header cell's tooltip,
 // and the unit as a small suffix after the header text ("Cost [k EUR]"). Cell values stay as written.
