@@ -40,9 +40,15 @@ in the AI root: `skills/ByteSafeEdit/plans/table-column-filters.md` and `DECISIO
 - Test note: `<obsidian-root>/TestVault/Table-Fields-Samples.md` (local git repo, no remote); the plugin folder is linked into that vault as a junction.
   Section 7 "Filters" added (TestVault b30d350): expected 4 of 8 rows, its `__h:2>5` turns into `__h:5>2` in Live Preview.
 
+- Intent v4 (user 2026-11-29: "instead of Button Clear I'd rather have a Button Invert Selection", sort buttons Asc and Desc,
+  "Use a stable Sort algorithm so i can sort by multiple columns from lowest to highest prio"): 2b1c67a, decisions CF26-CF29.
+  Probed over CDP in both views; 202 tests. The plan body still says Clear (P4); it was not edited, so it needs no new listening;
+  the decisions record the change.
+
 ## Next
 
-1. The user's run one in TestVault: plan "Verification" steps 1-6, plus section 7 of the sample note.
+1. The user's run one in TestVault: plan "Verification" steps 1-6, plus section 7 of the sample note,
+   plus intent v4: Invert in a popup, and a two-column sort (Hours, then Owner) in both views.
 2. Runs two and three: the next two real uses, recorded in the plan with date and result.
 3. Open observation: Due (two modes, March and October) gets ranges on day starts inside its modes
    (2026-03-13, 2026-03-20), month starts elsewhere; the plan's run-one step 4 expects month starts.
