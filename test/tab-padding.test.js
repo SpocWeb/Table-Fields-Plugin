@@ -3,8 +3,9 @@
 /*
  * Tests the tabPadding option: when the plugin writes a Table Fields table, every row of it
  * (header, --- row, config and data rows, and a metadata table above) is written as
- * "| text<TAB>| ..." - one space left, one tab before each closing pipe. Tables the write does
- * not touch, plain tables and the option switched off leave the text as it is.
+ * "| text<TAB>| ..." - one space left, one tab before each closing pipe of a text cell; a number
+ * column right-aligned with spaces and closed by the pipe directly ("|   12.50|"). Tables the
+ * write does not touch, plain tables and the option switched off leave the text as it is.
  * Run: npm test
  */
 
@@ -93,16 +94,16 @@ const NUMBERS = [
 	"| g | | 60% | 1,5 | 9 |", // 6
 ];
 
-test("number columns are right-aligned to their widest cell and keep the tab", () => {
+test("number columns are right-aligned to their widest cell, closed by the pipe without a tab", () => {
 	const { lines } = tabPadTouchedTables(NUMBERS, [[4, 4]]);
 	assert.deepStrictEqual(plain(lines), [
-		"| Name\t|     Amount\t|        Share\t|   Qty\t| Code\t|",
-		"| :--:\t| ----------\t| -----------:\t| :---:\t| ---\t|",
-		"| __text\t| __currency\t| __percentage\t| \t| \t|",
-		"| -\t|      __EUR\t|            -\t|     -\t| -\t|",
-		"| ab\t|      12.50\t|           5%\t|     3\t| 7\t|",
-		"| cdef\t|    1200.00\t| \t|     -\t| x1\t|",
-		"| g\t| \t|          60%\t|   1,5\t| 9\t|",
+		"| Name\t|     Amount|        Share|   Qty| Code\t|",
+		"| :--:\t| ----------| -----------:| :---:| ---\t|",
+		"| __text\t| __currency| __percentage|      | \t|",
+		"| -\t|      __EUR|            -|     -| -\t|",
+		"| ab\t|      12.50|           5%|     3| 7\t|",
+		"| cdef\t|    1200.00|             |     -| x1\t|",
+		"| g\t|           |          60%|   1,5| 9\t|",
 	]);
 });
 
@@ -156,11 +157,11 @@ test("a table Obsidian's table editor padded with spaces gets its tabs back", ()
 		"|                 y |        3333333333 | v                |",
 	];
 	assert.deepStrictEqual(plain(tabPadTouchedTables(doc, [[0, 4]]).lines), [
-		"| casdfsadfsadfsadf\t| aasdfasdfasdfasfd\t| basdfasdfasdfsdf\t|",
-		"| ----------------:\t| ----------------:\t| ----------------\t|",
-		"| __text\t|        __currency\t| __text\t|",
-		"| sdfxdsgf\t|                 1\t| u\t|",
-		"| y\t|        3333333333\t| v\t|",
+		"| casdfsadfsadfsadf\t| aasdfasdfasdfasfd| basdfasdfasdfsdf\t|",
+		"| ----------------:\t| ----------------:| ----------------\t|",
+		"| __text\t|        __currency| __text\t|",
+		"| sdfxdsgf\t|                 1| u\t|",
+		"| y\t|        3333333333| v\t|",
 	]);
 });
 
@@ -181,7 +182,12 @@ test("an edited table is padded once the cursor and the focus have left it", () 
 });
 
 test("a delimiter cell is stretched with dashes, its colons kept", () => {
-	assert.strictEqual(tabPadRow("| --: | :-: | - |", new Map([[0, 6], [1, 5], [2, 4]]), true), "| -----:\t| :---:\t| ----\t|");
+	assert.strictEqual(tabPadRow("| --: | :-: | - |", new Map([[0, 6], [1, 5], [2, 4]]), true), "| -----:| :---:| ----|");
+});
+
+test("a right-aligned first cell of a row without outer pipes ends at the pipe, and an empty one is spaces", () => {
+	assert.strictEqual(tabPadRow("12 | b  ", new Map([[0, 4]])), "  12| b");
+	assert.strictEqual(tabPadRow("| | b |", new Map([[0, 3]])), "|    | b\t|");
 });
 
 // A fake transaction over `text` with one change at [fromB, toB] of the new document.

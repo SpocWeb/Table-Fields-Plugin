@@ -38,8 +38,10 @@ const { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } = require(
 
 /* ------------------------------ settings ------------------------------ */
 
-// tabPadding: when the plugin writes a table, every cell is written as one space, the text and
-// one tab before its closing pipe (header and --- row included), instead of space padding.
+// tabPadding ("Save space using Tabs"): when the plugin writes a table, every text cell is written
+// as one space, the text and one tab before its closing pipe (header and --- row included), and
+// every number cell right-aligned with spaces and closed by the pipe directly (tabPadRow),
+// instead of space padding.
 // filterMaxValues: above this many distinct values a number, date or timespan column's filter
 // popup shows ranges instead of single values.
 const DEFAULT_SETTINGS = { tabPadding: false, filterMaxValues: 25 };
@@ -2258,12 +2260,13 @@ function fillDelimiterCell(cell, width) {
 	return lead + "-".repeat(Math.max(1, width - lead.length - trail.length)) + trail;
 }
 
-// A table row with its padding replaced. Every cell closed by a pipe ends in one tab before the
-// pipe. A text cell is one space and its trimmed text, whatever the --- row's alignment; a cell of
-// a right-aligned column (rightWidths: column index -> width, or { width, align } where align(text)
-// gives the decimal-aligned text or null) is one space and its text padded on the left with spaces
-// to the width (a --- cell stretched with dashes when `delimiter`); an empty
-// cell is one space. Whitespace-only text before the first pipe (indentation) and after the last
+// A table row with its padding replaced. A text cell is one space, its trimmed text and one tab
+// before the closing pipe, whatever the --- row's alignment; an empty text cell is one space and
+// the tab. A cell of a right-aligned column (rightWidths: column index -> width, or { width, align }
+// where align(text) gives the decimal-aligned text or null) is one space and its text padded on
+// the left with spaces to the width (a --- cell stretched with dashes when `delimiter`, an empty
+// cell all spaces), closed by the pipe directly: its fixed width keeps the next column aligned,
+// so it needs no tab. Whitespace-only text before the first pipe (indentation) and after the last
 // pipe (a trailing \r) stays; a last cell without a closing pipe gets no tab.
 function tabPadRow(line, rightWidths = null, delimiter = false) {
 	const pipes = findSeparatorPipes(line);
@@ -2276,17 +2279,20 @@ function tabPadRow(line, rightWidths = null, delimiter = false) {
 	}
 	const tail = line.slice(from);
 	const leading = segs[0].trim() === "";
+	// The cell's text and its end: a text cell ends in a tab, a right-aligned cell is padded to
+	// its column's width and ends directly at the pipe.
 	const cellText = (text, k) => {
-		const spec = rightWidths && text !== "" ? rightWidths.get(leading ? k - 1 : k) : undefined;
-		if (spec === undefined) return text;
+		const spec = rightWidths ? rightWidths.get(leading ? k - 1 : k) : undefined;
+		if (spec === undefined) return text + "\t";
 		const width = typeof spec === "number" ? spec : spec.width;
+		if (text === "") return " ".repeat(width);
 		if (delimiter) return fillDelimiterCell(text, width);
 		const aligned = typeof spec === "number" || !spec.align ? null : spec.align(text);
 		return (aligned === null ? text : aligned).padStart(width);
 	};
 	const out = segs.map((s, k) => {
-		if (k === 0) return leading ? s : s.match(/^\s*/)[0] + cellText(s.trim(), 0) + "\t";
-		return " " + cellText(s.trim(), k) + "\t";
+		if (k === 0) return leading ? s : s.match(/^\s*/)[0] + cellText(s.trim(), 0);
+		return " " + cellText(s.trim(), k);
 	});
 	const end = tail.trim() === "" ? tail : " " + tail.trim() + (tail.endsWith("\r") ? "\r" : "");
 	return out.join("|") + "|" + end;
@@ -3814,12 +3820,13 @@ class TableFieldsSettingTab extends PluginSettingTab {
 
 	renderOptions(el) {
 		new Setting(el)
-			.setName("Tab before each cell's closing pipe")
+			.setName("Save space using Tabs")
 			.setDesc(
 				"When Table Fields writes a table (checkbox, dropdown, sort, type change, mark command), " +
-				"every row of that table, header and --- row included, ends each cell in one tab before " +
-				"the |: text left-aligned (| text<Tab>|), number columns (int, float, currency, percentage, timespan " +
-				"or only numbers) right-aligned with spaces. Smaller files whose columns still line up " +
+				"every row of that table, header and --- row included, is written without space padding: " +
+				"text left-aligned and ended by one tab (| text<Tab>|), number columns (int, float, currency, " +
+				"percentage, timespan or only numbers) right-aligned with spaces and closed by the | " +
+				"directly (|   12.50|). Smaller files whose columns still line up " +
 				"in an elastic-tabstop (Rubberband) editor; the --- row keeps setting the display " +
 				"alignment. A table you edit (Obsidian's table editor pads it with spaces) gets its tabs " +
 				"back when you leave it. Tables you do not edit stay as they are."

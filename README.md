@@ -252,7 +252,7 @@ re-pads the whole column, and the spaces can make up a large part of the file.
 Instead, an elastic-tabstop editor such as Rubberband lines up cells that end in a tab.
 Table Fields can write its tables in that form.
 
-Turn it on in **Settings → Table Fields → Options → Tab before each cell's closing pipe**.
+Turn it on in **Settings → Table Fields → Options → Save space using Tabs**.
 It is off by default.
 
 ### What gets rewritten
@@ -272,16 +272,20 @@ This is a separate step: the first undo after leaving the table restores the spa
 
 ### How a cell is written
 
-- Every cell ends in **one tab before its `|`**, with one space after the opening `|`.
-- **Text is left-aligned**, also in a column the `---` row centers (`:---:`) or right-aligns (`---:`).
-- **Number columns are right-aligned** with spaces to the column's widest cell.
+- Every cell starts with one space after the opening `|`.
+- **Text is left-aligned** and ends in **one tab before its `|`**,
+  also in a column the `---` row centers (`:---:`) or right-aligns (`---:`).
+  An empty text cell is one space and the tab.
+- **Number columns are right-aligned** with spaces to the column's widest cell
+  and end **directly at the `|`**, without a tab:
+  all their cells have the same width, so the next column stays aligned.
+  An empty cell there is spaces only.
   A column counts as a number column when its type is `int`, `float`, `currency`, `percentage` or `timespan`,
   or when all its data cells are numbers such as `12`, `4.2`, `1,5` or `60%`
   (`-` and empty cells do not count).
-  In a `float` column the decimal separators line up too: `|   1.5  →|`, `|  12.25 →|`, `|   0.125→|`;
+  In a `float` column the decimal separators line up too: `|   1.5  |`, `|  12.25 |`, `|   0.125|`;
   the values themselves are never changed.
   The dashes of its `---` cell are stretched or shortened to the same width, its colons kept.
-- **An empty cell** is one space and the tab.
 - The `---` row still decides how Obsidian displays each column; only the source changes.
 
 ### Example: a typed table
@@ -302,19 +306,19 @@ This table is padded with spaces, as Obsidian writes it:
 After a checkbox click, the file holds:
 
 ```text
-| Task→| Status→|     Amount→|        Share→| Done→|
-| :------------:→| --------→| ---------:→| ------------→| ----→|
-| __text→| __select→| __currency→| __percentage→| __→|
-| -→| __Todo→|      __EUR→|            -→| -→|
-| -→| __Done→|          -→|            -→| -→|
-| Draft PRD→| Done→|    1200.00→|          60%→| [x]→|
-| Review designs→| Todo→|       59.5→| →| [ ]→|
+| Task→| Status→|     Amount|        Share| Done→|
+| :------------:→| --------→| ---------:| ------------| ----→|
+| __text→| __select→| __currency| __percentage| __→|
+| -→| __Todo→|      __EUR|            -| -→|
+| -→| __Done→|          -|            -| -→|
+| Draft PRD→| Done→|    1200.00|          60%| [x]→|
+| Review designs→| Todo→|       59.5|             | [ ]→|
 ```
 
 `Task` stays left-aligned although its `---` cell centers it.
 `Amount` (currency) and `Share` (percentage) are right-aligned to their widest cell,
-which here is the type cell.
-The table shrinks from 422 to 369 characters.
+which here is the type cell, and need no tab.
+The table shrinks from 422 to 367 characters.
 An elastic-tabstop editor shows it as:
 
 ```text
@@ -347,16 +351,16 @@ Here the data table has no type row; its types come from the metadata table abov
 After a checkbox click, both tables are rewritten:
 
 ```text
-| Column→| Type→| Unit→| Scale→| Description→|
-| --------→| --------→| ------→| ----:→| ------------------→|
-| Cost→| →| EUR→|  1000→| cost of all runs→|
-| Done→| box→| →| →| reviewed by me→|
+| Column→| Type→| Unit→| Scale| Description→|
+| --------→| --------→| ------→| ----:| ------------------→|
+| Cost→| →| EUR→|  1000| cost of all runs→|
+| Done→| box→| →|      | reviewed by me→|
 
-| Run→| Cost→| Code→| Done→|
-| -------→| ---:→| ------→| ------→|
-| first→|  4.2→| 7→| [ ]→|
-| second→|   12→| x1→| [x]→|
-| third→|    -→| 9→| [ ]→|
+| Run→| Cost| Code→| Done→|
+| --------→| ---:| ------→| ------→|
+| first→|  4.2| 7→| [ ]→|
+| second→|   12| x1→| [x]→|
+| third→|    -| 9→| [ ]→|
 ```
 
 `Cost` holds only numbers (and a `-`), so it is right-aligned although it has no type.
