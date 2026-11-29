@@ -42,6 +42,8 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
   section 6 is a 400-row table, section 7 "Filters" expects 4 of 8 rows and holds a reversed `__h:2>5` that must turn into `__h:5>2` in Live Preview,
   section 8 "Frozen panes" is a 15-column table with `__f:2` in Name.
   The plugin folder is linked into that vault as a junction; reload it with `app.plugins.disablePlugin("table-fields")` / `enablePlugin`.
+- Deployed 2026-11-29 (commit 55d5d9b) as a copy into 23 vaults, enabled, with TestVault's settings; the LPA work vaults (Commerzbank, Statics.LpaOL) are excluded.
+  Redeploy after a change: `Deploy-TableFields.ps1` in the AI root `skills/ByteSafeEdit/plans/probes/` (keeps each vault's data.json; refuses linked folders).
 - Machine checks of the UI: CDP probe helper and examples in the AI root, `skills/ByteSafeEdit/plans/probes/` (ReadMe there).
 
 ## Next
