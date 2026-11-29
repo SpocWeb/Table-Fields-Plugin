@@ -162,8 +162,9 @@ function isTypeCells(cells) {
 }
 
 // A keyed config row cell without its mark: `unit:ms`, `scale:1000`, or a filter cell `h:<token>`,
-// `s:<token>` (`hide:` / `show:` the long names; a space after the colon is read).
-const KEYED_CELL_RE = /^(unit|scale|hide|show|h|s):(.*)$/i;
+// `s:<token>` (`hide:` / `show:` the long names; a space after the colon is read), or the freeze
+// cell `f:<rows>` (plan table-sticky-rows-columns, SP5).
+const KEYED_CELL_RE = /^(unit|scale|hide|show|h|s|f):(.*)$/i;
 
 // The filter of a keyed cell without its mark: "hide", "show", or null for another key.
 function filterKeyOf(key) {
@@ -181,8 +182,10 @@ function withFilterFields(col) {
 }
 
 // The column config from the header row, the type cells, the option rows' cells and the keyed
-// rows' cells (`unit:<u>`, `scale:<number>`; one config row per key; `h:` / `s:` filter tokens).
+// rows' cells (`unit:<u>`, `scale:<number>`; one config row per key; `h:` / `s:` filter tokens;
+// `f:<rows>` the freeze, see withFreeze).
 function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
+	let freeze = null;
 	const cols = headerCells.map((name, i) => withFilterFields({
 		name: unescapePipes(name),
 		type: fieldType(typeCells[i]) || "text",
@@ -208,6 +211,8 @@ function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 				if (value !== "") {
 					cols[i][filter].push(value);
 				}
+			} else if (m[1].toLowerCase() === "f") {
+				freeze = { cols: i + 1, rows: /^\d+$/.test(value) ? Number(value) : 0 }; // the last one wins
 			} else if (m[1].toLowerCase() === "unit") {
 				cols[i].unit = value === "" ? null : value;
 			} else {
@@ -215,7 +220,15 @@ function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 			}
 		});
 	}
-	return { id: null, version: "1", cols };
+	return withFreeze({ id: null, version: "1", cols }, freeze);
+}
+
+// Gives a config its freeze: { cols, rows } from the table's `__f:<rows>` cell (the columns through
+// that cell's column and <rows> data rows below the header are frozen; SP5, SP8), or null. Like a
+// column's filter (CF23) it is table state, not enumerable, so it never changes the render key.
+function withFreeze(config, freeze) {
+	Object.defineProperty(config, "freeze", { value: freeze, writable: true, enumerable: false, configurable: true });
+	return config;
 }
 
 // A scale cell as a number, or null when empty or not a finite number.
@@ -230,25 +243,144 @@ function scaleOf(text) {
 
 /* ------------------------------ sticky panes ------------------------------ */
 // Plan table-sticky-rows-columns (AI root skills/ByteSafeEdit/plans), spec test/sticky-panes.test.js.
+// The header of a smart table is sticky (setting stickyHeader); a keyed cell `__f:<rows>` freezes
+// the columns through its own column and <rows> data rows below the header (SP5, SP8). Two modes
+// (setting stickyMode, SP4, SP7): "pane" gives a tall table its own scrollbars and the cells are
+// position: sticky inside it; "pinned" keeps the note scrolling and moves the header and frozen
+// rows down with translateY while the table passes the top of the note (SP10). Frozen columns are
+// position: sticky in both. The offsets of one table are rules of a generated style sheet
+// (stickyRules), so rows built later, filtered rows and Obsidian's own table editor need no per-cell work.
 
+// The left of each frozen column (freeze.cols of colWidths) and the top of the header and of each
+// frozen row: top[0] = 0 for the header, top[k] = the sum of rowHeights[0..k-1] (rowHeights[0] is the
+// header's height, then the frozen body rows; a hidden row has height 0). Pixels.
 function freezeOffsets(colWidths, rowHeights, freeze) {
-	throw new Error("pending: plan table-sticky-rows-columns P1");
+	const left = [];
+	let x = 0;
+	for (let i = 0; i < Math.min(freeze.cols, colWidths.length); i++) {
+		left.push(x);
+		x += colWidths[i];
+	}
+	const top = [];
+	let y = 0;
+	for (let k = 0; k < Math.min(freeze.rows + 1, rowHeights.length); k++) {
+		top.push(y);
+		y += rowHeights[k];
+	}
+	return { left, top };
 }
 
+// The number of body rows (isConfig: one boolean per body row in source order) through the
+// rows-th data row, the config rows before it included; 0 for rows 0, all body rows when the
+// table has fewer data rows.
 function frozenBodyCount(isConfig, rows) {
-	throw new Error("pending: plan table-sticky-rows-columns P1");
+	if (rows <= 0) {
+		return 0;
+	}
+	let n = 0;
+	for (let i = 0; i < isConfig.length; i++) {
+		if (!isConfig[i] && ++n === rows) {
+			return i + 1;
+		}
+	}
+	return isConfig.length;
 }
 
+// Whether a config row cell (as written, with its mark) is the freeze cell `__f:<rows>`.
+function isFreezeCell(c) {
+	if (!c.startsWith(CONFIG_MARK)) {
+		return false;
+	}
+	const m = KEYED_CELL_RE.exec(c.slice(CONFIG_MARK.length).trim());
+	return m !== null && m[1].toLowerCase() === "f";
+}
+
+// The document lines with the freeze of table t set: every `__f:` cell becomes `-`, then, unless col
+// is null, `__f:<rows>` goes into column col of the first keyed row whose cell there is blank, or
+// into a new keyed row after the last config row (after the --- row when there is none); a keyed
+// row left with only blank cells is removed (as withFilterRows does).
 function withFreezeCell(lines, t, col, rows) {
-	throw new Error("pending: plan table-sticky-rows-columns P1");
+	const width = splitRowCells(lines[t.headerLine]).length;
+	const configLines = new Set(t.configLines || []);
+	const body = [];
+	for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
+		const config = configLines.has(ln);
+		body.push({ text: lines[ln], cells: splitRowCells(lines[ln]), config, keyed: config && isKeyedRow(lines[ln]), changed: false });
+	}
+	for (const row of body) {
+		if (!row.keyed) {
+			continue;
+		}
+		row.cells.forEach((c, i) => {
+			if (isFreezeCell(c)) {
+				row.cells[i] = NO_OPTION;
+				row.changed = true;
+			}
+		});
+	}
+	if (col !== null && col >= 0) {
+		let row = body.find((r) => r.keyed && isBlankConfigCell(r.cells[col] || ""));
+		if (!row) {
+			let lastConfig = -1;
+			body.forEach((r, i) => {
+				if (r.config) {
+					lastConfig = i;
+				}
+			});
+			row = { text: "", cells: new Array(width).fill(NO_OPTION), config: true, keyed: true, changed: true };
+			body.splice(lastConfig + 1, 0, row);
+		}
+		while (row.cells.length <= col) {
+			row.cells.push(NO_OPTION);
+		}
+		row.cells[col] = CONFIG_MARK + "f:" + Math.max(0, Math.floor(rows) || 0);
+		row.changed = true;
+	}
+	const out = body
+		.filter((row) => !(row.changed && row.cells.every((c) => isBlankConfigCell(c))))
+		.map((row) => (row.changed ? "| " + row.cells.join(" | ") + " |" : row.text));
+	return lines.slice(0, t.headerLine + 2).concat(out, lines.slice(t.lastRowLine + 1));
 }
 
+// withFreezeCell, tab padded when that setting is on: { lines, from, to } with from..to the changed
+// table's line range in the new lines, for one replacement of t.headerLine..t.lastRowLine.
 function linesWithFreeze(lines, t, col, rows, pad) {
-	throw new Error("pending: plan table-sticky-rows-columns P1");
+	let next = withFreezeCell(lines, t, col, rows);
+	const to = t.lastRowLine + next.length - lines.length;
+	if (pad) {
+		next = tabPadTouchedTables(next, [[t.headerLine, to]]).lines;
+	}
+	return { lines: next, from: t.headerLine, to };
 }
 
+// The CSS rules of one table (attribute data-tf-pane = id): the first `cols` columns stick at
+// left[i], body row k (1-based) sticks at top[k] below the header, cells in both stay on top
+// (z-index 3, the corner). Pinned mode also moves the frozen rows by --tf-pin (the header's move is
+// a static rule in styles.css). "" when nothing is frozen: the static header rule is enough.
 function stickyRules(id, cols, left, top, pinned) {
-	throw new Error("pending: plan table-sticky-rows-columns P2");
+	const rows = Math.max(0, top.length - 1);
+	if (cols <= 0 && rows === 0) {
+		return "";
+	}
+	const s = '[data-tf-pane="' + id + '"]';
+	const out = [];
+	for (let i = 0; i < cols; i++) {
+		out.push(s + " tr > :nth-child(" + (i + 1) + ") { position: sticky; left: " + left[i] + "px; z-index: 1; }");
+	}
+	if (cols > 0) {
+		out.push(s + " tbody tr > :nth-child(-n+" + cols + ") { background-color: var(--background-primary); }");
+		out.push(s + " thead tr > :nth-child(-n+" + cols + ") { z-index: 3; }");
+	}
+	for (let k = 1; k <= rows; k++) {
+		out.push(s + " tbody tr:nth-child(" + k + ") > * { position: sticky; top: " + top[k] + "px; z-index: 2; background-color: var(--background-primary); }");
+		if (cols > 0) {
+			out.push(s + " tbody tr:nth-child(" + k + ") > :nth-child(-n+" + cols + ") { z-index: 3; }");
+		}
+	}
+	if (pinned && rows > 0) {
+		out.push(s + " tbody tr:nth-child(-n+" + rows + ") > * { transform: translateY(var(--tf-pin, 0px)); }");
+	}
+	return out.join("\n");
 }
 
 /* ------------------------------ column filters ------------------------------ */
@@ -925,12 +1057,13 @@ function withFilterRows(lines, t, colIndex, hide, show) {
 	for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
 		const config = configLines.has(ln);
 		const cells = splitRowCells(lines[ln]);
-		const filter = config && cells.every((c) => isBlankConfigCell(c) || isFilterCell(c));
+		// A freeze cell may share a filter row (SP5); it is kept and never overwritten.
+		const filter = config && cells.every((c) => isBlankConfigCell(c) || isFilterCell(c) || isFreezeCell(c));
 		rows.push({ text: lines[ln], cells, config, filter, changed: false });
 	}
 	const blankAt = (row) => isBlankConfigCell(row.cells[colIndex] || "");
 	for (const row of rows) {
-		if (row.filter && !blankAt(row)) {
+		if (row.filter && isFilterCell(row.cells[colIndex] || "")) {
 			row.cells[colIndex] = NO_OPTION;
 			row.changed = true;
 		}
@@ -1113,6 +1246,7 @@ function resolveTableConfig(lines, headerLine, lastRowLine) {
 				}
 			});
 		}
+		withFreeze(comment.config, configLines.length > 0 ? keyed.config.freeze : null);
 		return { config: comment.config, configLines, typeLine: null, marked: false, comment, meta: null };
 	}
 	return null;
