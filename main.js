@@ -1452,6 +1452,9 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 	}
 
 	onunload() {
+		if (openFilter) {
+			openFilter.close(); // an open filter popup would stay in the page without its listeners
+		}
 		console.log("[table-fields] unloaded");
 	}
 
@@ -1566,12 +1569,20 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		if (!t) {
 			return;
 		}
-		openFilterPopup(funnel, lines, t, colIndex, (result) => this.writeReadingFilter(el, ctx, colIndex, result));
+		openFilterPopup(
+			funnel,
+			lines,
+			t,
+			colIndex,
+			(result) => this.writeReadingTable(el, ctx, (all, now) => linesWithFilter(all, now, colIndex, result, activeSettings.tabPadding)),
+			(descending) => this.writeReadingTable(el, ctx, (all, now) => linesSorted(all, now, colIndex, descending, activeSettings.tabPadding))
+		);
 	}
 
-	// Reading view: writes a column's filter rows, as writeBackCell writes a cell: through the open
-	// editor of the note (one transaction, tab padded when that setting is on), else vault.process.
-	writeReadingFilter(el, ctx, colIndex, result) {
+	// Reading view: rewrites the table of section el by change(lines, t) (linesWithFilter or
+	// linesSorted), as writeBackCell writes a cell: through the note's editor in source or Live
+	// Preview mode (one transaction), else vault.process (CF24).
+	writeReadingTable(el, ctx, change) {
 		const info = ctx.getSectionInfo(el); // fresh lookup: line numbers may have drifted
 		if (!info) {
 			new Notice("Table Fields: could not locate table source.");
@@ -1579,7 +1590,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		}
 		const rewrite = (lines) => {
 			const t = findSmartTables(lines.join("\n")).find((x) => x.headerLine === info.lineStart);
-			return t ? { t, changed: linesWithFilter(lines, t, colIndex, result, activeSettings.tabPadding) } : null;
+			return t ? { t, changed: change(lines, t) } : null;
 		};
 		const editor = noteEditor(this.app, ctx);
 		if (editor) {
@@ -1882,11 +1893,12 @@ function showFilterCount(host, table, visible) {
 let openFilter = null;
 
 // Opens the filter popup of column colIndex of table t (in the document lines `lines`) below the
-// funnel `anchor`: search box, (Select all) for the lines matching the search, one line per
-// filterLines entry with its tick (on, off, mixed) and count, OK, Cancel and Clear. Lines come from
-// the rows the other columns' filters show (CF9). OK calls apply({ hide, show }) with
-// filterAfterOk's tokens, Clear with none; Escape or a click outside closes it like Cancel.
-function openFilterPopup(anchor, lines, t, colIndex, apply) {
+// funnel `anchor`: a sort row (ascending, descending: sort(descending) at once and close, ticks
+// dropped, CF26), search box, (Select all) for the lines matching the search, one line per
+// filterLines entry with its tick (on, off, mixed) and count, Invert (CF27), OK and Cancel. Lines
+// come from the rows the other columns' filters show (CF9). OK calls apply({ hide, show }) with
+// filterAfterOk's tokens; Escape or a click outside closes it like Cancel.
+function openFilterPopup(anchor, lines, t, colIndex, apply, sort) {
 	if (openFilter) {
 		openFilter.close();
 	}
@@ -1901,6 +1913,25 @@ function openFilterPopup(anchor, lines, t, colIndex, apply) {
 
 	const popup = doc.createElement("div");
 	popup.className = "tf-filter-popup";
+	const sortRow = popup.appendChild(doc.createElement("div"));
+	sortRow.className = "tf-filter-sort";
+	for (const [descending, icon, text] of [[false, "arrow-up-narrow-wide", "Ascending"], [true, "arrow-down-wide-narrow", "Descending"]]) {
+		const b = sortRow.appendChild(doc.createElement("button"));
+		b.setAttribute("aria-label", "Sort " + text.toLowerCase());
+		const i = b.appendChild(doc.createElement("span"));
+		i.className = "tf-filter-sort-icon";
+		try {
+			setIcon(i, icon);
+		} catch (e) {
+			i.textContent = descending ? "↓" : "↑";
+		}
+		b.appendChild(doc.createTextNode(text));
+		b.addEventListener("click", (evt) => {
+			evt.preventDefault();
+			close();
+			sort(descending);
+		});
+	}
 	const search = popup.appendChild(doc.createElement("input"));
 	search.type = "search";
 	search.placeholder = "Search";
@@ -1999,12 +2030,17 @@ function openFilterPopup(anchor, lines, t, colIndex, apply) {
 		close();
 		apply(result);
 	};
+	const invert = button("Invert", false, () => {
+		const next = invertStates(states, matching());
+		next.forEach((s, i) => {
+			states[i] = s;
+		});
+		paint();
+	});
+	invert.classList.add("tf-filter-invert");
+	invert.setAttribute("aria-label", "Invert selection");
 	button("OK", true, ok);
 	button("Cancel", false, close);
-	button("Clear", false, () => {
-		close();
-		apply({ hide: [], show: [] });
-	});
 	paint();
 
 	doc.body.appendChild(popup);
@@ -2016,6 +2052,24 @@ function openFilterPopup(anchor, lines, t, colIndex, apply) {
 	doc.addEventListener("keydown", onKey, true);
 	openFilter = { popup, close };
 	search.focus();
+}
+
+// The popup ticks after Invert Selection: on and off swap on the lines matching the search
+// (match[i]), a mixed line keeps its hand-written exceptions, other lines stay (CF27).
+function invertStates(states, match) {
+	return states.map((s, i) => (!match[i] || s === "mixed" ? s : s === "on" ? "off" : "on"));
+}
+
+// The document lines with the body of table t sorted by column colIndex (sortTableRows: config and
+// filter rows on top, a stable sort, so sorting by several columns one after the other, lowest
+// priority first, sorts by all of them, CF28), tab padded when `pad`; same shape as linesWithFilter.
+function linesSorted(lines, t, colIndex, descending, pad) {
+	const body = sortTableRows(lines, t, colIndex, descending);
+	let next = lines.slice(0, t.headerLine + 2).concat(body, lines.slice(t.lastRowLine + 1));
+	if (pad) {
+		next = tabPadTouchedTables(next, [[t.headerLine, t.lastRowLine]]).lines;
+	}
+	return { lines: next, from: t.headerLine, to: t.lastRowLine };
 }
 
 // The document lines with the filter of column colIndex of table t set to { hide, show }, tab padded
@@ -2635,20 +2689,29 @@ function openLiveFilter(view, wrap, colIndex, anchor) {
 	if (!item) {
 		return;
 	}
-	openFilterPopup(anchor, smartTablesOf(view.state).text.split("\n"), item.t, colIndex, (result) => {
+	// Replaces the table's lines (as it is now) by rewrite(lines, t) (linesWithFilter / linesSorted).
+	const write = (rewrite) => {
 		const now = tableItemOfWrap(view, wrap);
 		if (!now) {
 			return;
 		}
 		const doc = view.state.doc;
-		const changed = linesWithFilter(doc.toString().split("\n"), now.t, colIndex, result, false);
+		const changed = rewrite(doc.toString().split("\n"), now.t);
 		const insert = changed.lines.slice(changed.from, changed.to + 1).join("\n");
 		const from = doc.line(now.t.headerLine + 1).from;
 		const to = doc.line(now.t.lastRowLine + 1).to;
 		if (insert !== doc.sliceString(from, to)) {
 			view.dispatch({ changes: { from, to, insert }, userEvent: TF_WRITE });
 		}
-	});
+	};
+	openFilterPopup(
+		anchor,
+		smartTablesOf(view.state).text.split("\n"),
+		item.t,
+		colIndex,
+		(result) => write((lines, t) => linesWithFilter(lines, t, colIndex, result, false)),
+		(descending) => write((lines, t) => linesSorted(lines, t, colIndex, descending, false))
+	);
 }
 
 // The widget DOMs (`.tf-lp-wrap`) not yet cleaned up, so a rebuilt table can take over its old DOM.
@@ -3418,6 +3481,9 @@ function buildUsageMd(img) {
 	"- In number, date and timespan columns upper>lower is a range, larger bound first: 5>2 is 2 up to",
 	"  below 5, >-2 is -2 and above, -5> is below -5.",
 	"- Above 25 different values (Options tab) such a column lists 3-25 ranges instead of values.",
+	"- Invert swaps ticked and unticked lines; (Select all) and OK removes the filter.",
+	"- Ascending and Descending sort the table at once. Equal values keep their order, so to sort by",
+	"  several columns, sort by the least important first and the most important last.",
 	"",
 	"## Good to know",
 	"",

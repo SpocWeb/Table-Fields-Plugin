@@ -241,3 +241,30 @@
 	justify-content: flex-end;
 	gap: 6px;
 }
+
+/* Invert sits on the left, apart from OK and Cancel */
+.tf-filter-buttons .tf-filter-invert {
+	margin-right: auto;
+}
+
+.tf-filter-sort {
+	display: flex;
+	gap: 6px;
+}
+
+.tf-filter-sort button {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+}
+
+.tf-filter-sort-icon {
+	display: inline-flex;
+}
+
+.tf-filter-sort-icon svg {
+	width: 14px;
+	height: 14px;
+}

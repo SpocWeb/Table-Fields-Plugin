@@ -199,13 +199,21 @@ the Table Fields syntax and can read, create, and edit your tables for you.
 ## Filters hide rows like Excel column filters and stay in the table
 
 Every header cell has a small funnel.
-Click it to open the column's filter: a search box, **(Select all)**,
-one line per value with how often it occurs, and **OK**, **Cancel** and **Clear**.
+Click it to open the column's filter: **Ascending** and **Descending**, a search box, **(Select all)**,
+one line per value with how often it occurs, and **Invert**, **OK** and **Cancel**.
 Untick the values to hide and press **OK**:
 those rows disappear, the funnel turns to the accent color,
 and a line under the table says how many rows are shown (`300 of 400 rows`).
+**Invert** swaps ticked and unticked lines (only those matching the search).
+To remove a filter, tick **(Select all)** and press **OK**.
 A value's line counts only the rows the other columns' filters show, as in Excel.
 Filters work in Live Preview and in Reading view.
+
+**Ascending** and **Descending** sort the table by the column at once (the popup closes, its ticks are not applied).
+The type, option and filter rows stay on top, empty cells go last.
+Sorting keeps the order of equal values, so you can sort by several columns:
+sort by the least important column first and by the most important last.
+To sort by Owner and, within each owner, by Hours: sort by Hours, then by Owner.
 
 The filter is written into the table itself, as config rows like the option rows,
 so it applies again when you reopen the note, on any device:

@@ -98,7 +98,8 @@ comment.
 | `columnKind` / `kindValue` / `tokenMatches` / `cellVisible` / `visibleDataRows` | Column filters: the range kind of a column, a token against a value (`upper>lower` ranges, `-` blank), which data rows show; `col.hide` / `col.show` are non-enumerable (CF23) |
 | `fixedFilterRows` / `filterRangeFixPlugin` | A range written smaller bound first is rewritten larger first once the table is drawn (own undo step, `TF_PAD`) |
 | `filterLines` / `findRangeCuts` | Popup lines: distinct values, or 3-25 ranges above `filterMaxValues` (kernel density modes, valley cuts, quantile splits, readable rounding by kind) |
-| `lineState` / `filterAfterOk` / `withFilterRows` | Popup ticks (on, off, mixed), the tokens after OK, the rewrite of the shared filter rows |
+| `lineState` / `filterAfterOk` / `withFilterRows` / `invertStates` | Popup ticks (on, off, mixed), the tokens after OK, the rewrite of the shared filter rows, Invert (matching lines, mixed stays) |
+| `linesSorted` / `sortTableRows` | The popup's sort buttons: the table body sorted by one column, config and filter rows on top, a stable sort (several columns: lowest priority first) |
 | `addFunnel` / `openFilterPopup` / `showFilterCount` | The funnel, popup and `n of m rows` line, shared by Live Preview (`openLiveFilter`, `applyWidgetFilters`) and Reading view (`openReadingFilter`, `writeReadingFilter`) |
 | `noteEditor` | The editor to write through: in source and Live Preview mode only; Reading view writes with `vault.process`, because Obsidian 1.15 neither saves nor renders an editor change made there |
 | `headerTooltip` / `headerSuffix` / `decorateHeaderCells` | Header cell tooltip (description, unit, scale) and the Reading view unit suffix |
