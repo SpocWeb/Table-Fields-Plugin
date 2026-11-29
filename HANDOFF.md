@@ -35,3 +35,7 @@ in the AI root: `skills/ByteSafeEdit/plans/table-column-filters.md` and `DECISIO
    Reading view: keep the ticked row in place (it lands about 95 px lower today), part of P5.
 3. Check P4/P5 with the CDP probe before the user's run: start Obsidian with `--remote-debugging-port=9222`,
    evaluate JavaScript in the note's window (PowerShell `ClientWebSocket`, `Page.bringToFront` first), click with `Input.dispatchMouseEvent`.
+4. After the filters passed run one: sticky rows and columns (Excel-like frozen panes, Live Preview and Reading view),
+   plan `skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` in the AI root (status parked; decisions SP1, SP2).
+   It starts with three open decisions (SP-A to SP-C) and a CDP probe (P0); the Live Preview wrapper's `overflow-x: auto`
+   is why a plain CSS sticky header does not work today.
