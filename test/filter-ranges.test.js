@@ -115,9 +115,15 @@ test("CF5: a number column above maxValues gets range lines with open ends", P2,
 	const lines = plain(filterLines(values, { type: "float", options: [] }, 25));
 	const ranges = lines.slice(0, -1);
 	assert.ok(ranges.length >= 3 && ranges.length <= 25);
-	assert.match(ranges[0].token, /^\.\.[\d.]+$/);
-	assert.match(ranges[ranges.length - 1].token, /^[\d.]+\.\.$/);
-	for (const l of ranges.slice(1, -1)) assert.match(l.token, /^[\d.]+\.\.[\d.]+$/);
+	// CF19: upper>lower, larger bound first; the lowest range is `c1>`, the highest `>cN`.
+	assert.match(ranges[0].token, /^[\d.]+>$/);
+	assert.match(ranges[ranges.length - 1].token, /^>[\d.]+$/);
+	for (const l of ranges.slice(1, -1)) {
+		assert.match(l.token, /^[\d.]+>[\d.]+$/);
+		const [upper, lower] = l.token.split(">").map(Number);
+		assert.ok(upper > lower, "larger bound first: " + l.token);
+	}
+	assert.strictEqual(ranges[0].token.slice(0, -1), ranges[1].token.split(">")[1], "ranges tile: " + ranges[0].token + " " + ranges[1].token);
 	assert.match(ranges[0].label, /^< /);
 	assert.match(ranges[ranges.length - 1].label, /^≥ /);
 	assert.strictEqual(ranges.reduce((s, l) => s + l.count, 0), 400);
@@ -128,9 +134,13 @@ test("CF5: date range tokens are ISO dates, timespan range tokens are h:mm:ss", 
 	const dates = range(60, (i) => new Date(Date.UTC(2026, 0, 1) + i * 6 * 86400000).toISOString().slice(0, 10));
 	const dateLines = plain(filterLines(dates, { type: "date", options: [] }, 25));
 	assert.ok(dateLines.length >= 3, "range lines for 60 dates");
-	for (const l of dateLines) assert.match(l.token, /^(\d{4}-\d{2}-\d{2}(_\d{2}:\d{2})?)?\.\.(\d{4}-\d{2}-\d{2}(_\d{2}:\d{2})?)?$/, l.token);
+	for (const l of dateLines) assert.match(l.token, /^(\d{4}-\d{2}-\d{2}(_\d{2}:\d{2})?)?>(\d{4}-\d{2}-\d{2}(_\d{2}:\d{2})?)?$/, l.token);
+	for (const l of dateLines.filter((x) => /^\d.*>\d/.test(x.token))) {
+		const [upper, lower] = l.token.split(">");
+		assert.ok(upper > lower, "later date first: " + l.token);
+	}
 	const spans = range(60, (i) => Math.floor(i / 6) + ":" + String((i * 7) % 60).padStart(2, "0") + ":00");
 	const spanLines = plain(filterLines(spans, { type: "timespan", options: [] }, 25));
 	assert.ok(spanLines.length >= 3, "range lines for 60 timespans");
-	for (const l of spanLines) assert.match(l.token, /^(\d+:\d{2}:\d{2})?\.\.(\d+:\d{2}:\d{2})?$/, l.token);
+	for (const l of spanLines) assert.match(l.token, /^(\d+:\d{2}:\d{2})?>(\d+:\d{2}:\d{2})?$/, l.token);
 });

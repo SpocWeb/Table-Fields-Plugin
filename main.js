@@ -212,9 +212,10 @@ function scaleOf(text) {
 // `__s:<token>` shows (`__hide:` / `__show:` read as the same; a space after the colon is allowed;
 // `\|` is a pipe). Like option rows, row k holds the k-th token of each column, `-` elsewhere.
 // They give each column col.hide and col.show (token arrays, [] when absent). `-` stands for blank
-// cells; in a range column (columnKind not null) `a..b` is the range a <= x < b, `..b` and `a..`
-// are open. A value is visible when it matches __s, or when the column has __h tokens and it
-// matches none, or when the column has neither.
+// cells; in a range column (columnKind not null) `upper>lower` is the range lower <= x < upper,
+// `upper>` (x < upper) and `>lower` (x >= lower) are open, a range with the smaller bound first is
+// read as the same range (and rewritten by fixedFilterRows). A value is visible when it matches __s,
+// or when the column has __h tokens and it matches none, or when the column has neither.
 const FILTER_PENDING = (part) => new Error("pending: plan table-column-filters " + part);
 
 // The range kind of a column: "number" (int, float, currency, percentage, or an untyped column
@@ -239,10 +240,17 @@ function visibleDataRows(lines, t) {
 	throw FILTER_PENDING("P1");
 }
 
+// The lines with every reversed range of a range column's filter cells in table t written larger
+// bound first (`__h:2>5` -> `__h:5>2`); only the token text inside such a cell changes, key spelling
+// and padding stay. Returns { lines, changed } (a new array, changed line indices ascending).
+function fixedFilterRows(lines, t) {
+	throw FILTER_PENDING("P1");
+}
+
 // Ascending cut values that divide the values of a range column (numbers: plain numbers, dates:
 // UTC milliseconds, timespans: seconds) into minRanges..maxRanges non-empty ranges: one per mode of
 // a multi-modal distribution (cuts in the valleys), crowded ranges split into equal-count parts,
-// every cut rounded to a readable value of its kind.
+// every cut rounded to a readable value of its kind. Range tokens: `c1>`, `c2>c1`, ..., `>cN`.
 function findRangeCuts(values, kind, opts = { minRanges: 3, maxRanges: 25 }) {
 	throw FILTER_PENDING("P2");
 }

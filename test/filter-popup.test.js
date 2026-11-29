@@ -29,7 +29,7 @@ test("CF8: a line is on, off or mixed by the visibility of its values", P3, () =
 	const col = Object.assign({}, STATUS, { hide: ["Done"] });
 	assert.deepStrictEqual(LINES.map((l) => lineState(l, VALUES, col)), ["on", "on", "off", "on"]);
 	const cost = { type: "float", options: [], hide: ["5"], show: [] };
-	assert.strictEqual(lineState({ label: "< 10", token: "..10", count: 2 }, ["3", "5", "12"], cost), "mixed");
+	assert.strictEqual(lineState({ label: "< 10", token: "10>", count: 2 }, ["3", "5", "12"], cost), "mixed");
 });
 
 test("CF4: unticked lines become hide tokens", P3, () => {
@@ -49,12 +49,12 @@ test("CF4: a hand-written __s: stays unless it shows a value that must be hidden
 });
 
 test("CF8: after OK on lines are shown, off lines hidden, mixed lines unchanged", P3, () => {
-	const cost = { type: "float", options: [], hide: ["..100"], show: ["42..50"] };
+	const cost = { type: "float", options: [], hide: ["100>"], show: ["50>42"] };
 	const values = ["5", "45", "99", "120", "130", "300"];
 	const lines = [
-		{ label: "< 50", token: "..50", count: 2 },
-		{ label: "50 – 150", token: "50..150", count: 3 },
-		{ label: "≥ 150", token: "150..", count: 1 },
+		{ label: "< 50", token: "50>", count: 2 },
+		{ label: "50 – 150", token: "150>50", count: 3 },
+		{ label: "≥ 150", token: ">150", count: 1 },
 	];
 	const before = values.map((v) => cellVisible(v, cost, "number"));
 	for (const states of [["mixed", "on", "off"], ["off", "mixed", "on"], ["on", "off", "mixed"], ["mixed", "mixed", "mixed"]]) {
@@ -90,39 +90,39 @@ test("CF16, CF17: the first filter adds one row per token after the last config 
 });
 
 test("CF17: option rows never take filter tokens", P3, () => {
-	const out = plain(withFilterRows(TABLE, tableOf(TABLE), 2, ["..10"], []));
+	const out = plain(withFilterRows(TABLE, tableOf(TABLE), 2, ["10>"], []));
 	assert.deepStrictEqual(out.slice(0, 5), TABLE.slice(0, 5));
-	assert.deepStrictEqual(norm(out.slice(5, 6)), ["|-|-|__h:..10|"]);
+	assert.deepStrictEqual(norm(out.slice(5, 6)), ["|-|-|__h:10>|"]);
 });
 
 test("CF17: another column's tokens fill the blank cells of the existing filter rows first, __h before __s", P3, () => {
 	const once = plain(withFilterRows(TABLE, tableOf(TABLE), 1, ["Done"], []));
-	const twice = plain(withFilterRows(once, tableOf(once), 2, ["..10"], ["5..6"]));
+	const twice = plain(withFilterRows(once, tableOf(once), 2, ["10>"], ["6>5"]));
 	assert.strictEqual(twice.length, once.length + 1);
-	assert.deepStrictEqual(norm(twice.slice(5, 8)), ["|-|__h:Done|__h:..10|", "|-|-|__s:5..6|", "|a|Todo|3|"]);
+	assert.deepStrictEqual(norm(twice.slice(5, 8)), ["|-|__h:Done|__h:10>|", "|-|-|__s:6>5|", "|a|Todo|3|"]);
 });
 
-const FILTERED = TABLE.slice(0, 5).concat(["| - | __h:Done | __h:..10 |", "| - | __h:- | __s:5..6 |"], TABLE.slice(5));
+const FILTERED = TABLE.slice(0, 5).concat(["| - | __h:Done | __h:10> |", "| - | __h:- | __s:6>5 |"], TABLE.slice(5));
 
 test("CF17: new tokens replace the column's old ones; rows left blank are removed", P3, () => {
 	const retoken = plain(withFilterRows(FILTERED, tableOf(FILTERED), 1, ["Todo"], []));
-	assert.deepStrictEqual(norm(retoken.slice(5, 8)), ["|-|__h:Todo|__h:..10|", "|-|-|__s:5..6|", "|a|Todo|3|"]);
+	assert.deepStrictEqual(norm(retoken.slice(5, 8)), ["|-|__h:Todo|__h:10>|", "|-|-|__s:6>5|", "|a|Todo|3|"]);
 	const cleared = plain(withFilterRows(FILTERED, tableOf(FILTERED), 1, [], []));
-	assert.deepStrictEqual(norm(cleared.slice(5, 8)), ["|-|-|__h:..10|", "|-|-|__s:5..6|", "|a|Todo|3|"]);
+	assert.deepStrictEqual(norm(cleared.slice(5, 8)), ["|-|-|__h:10>|", "|-|-|__s:6>5|", "|a|Todo|3|"]);
 	const none = plain(withFilterRows(cleared, tableOf(cleared), 2, [], []));
 	assert.deepStrictEqual(norm(none), norm(TABLE));
 });
 
 test("CF18: long-name cells of the edited column are written again with the short names", P3, () => {
-	const long = TABLE.slice(0, 5).concat(["| - | __hide:Done | __show:5..6 |"], TABLE.slice(5));
+	const long = TABLE.slice(0, 5).concat(["| - | __hide:Done | __show:6>5 |"], TABLE.slice(5));
 	const out = plain(withFilterRows(long, tableOf(long), 1, ["Done"], []));
-	assert.deepStrictEqual(norm(out.slice(5, 6)), ["|-|__h:Done|__show:5..6|"]);
+	assert.deepStrictEqual(norm(out.slice(5, 6)), ["|-|__h:Done|__show:6>5|"]);
 });
 
 test("CF1: a table without config rows gets its filter row right after the --- row", P3, () => {
 	const meta = ["| Column | Type |", "| --- | --- |", "| Cost | float |", "", "| Name | Cost |", "| --- | --- |", "| a | 5 |"];
-	const out = plain(withFilterRows(meta, tableOf(meta), 1, ["..10"], []));
-	assert.deepStrictEqual(norm(out.slice(4)), ["|Name|Cost|", "|---|---|", "|-|__h:..10|", "|a|5|"]);
+	const out = plain(withFilterRows(meta, tableOf(meta), 1, ["10>"], []));
+	assert.deepStrictEqual(norm(out.slice(4)), ["|Name|Cost|", "|---|---|", "|-|__h:10>|", "|a|5|"]);
 });
 
 test("CF8: a filter change keeps the widget's DOM (the render key ignores the filter rows)", P3, () => {
