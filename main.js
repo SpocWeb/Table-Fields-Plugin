@@ -1502,6 +1502,13 @@ function widgetCell(view, dom, row, col) {
 // The part of a widget's data that decides how its cells look: the columns' names, types,
 // options, tooltips and float decimals. Two widgets with the same key draw equal cells equally.
 function renderKeyOf(data) {
+	if (data.renderKey === undefined) {
+		data.renderKey = renderKeyText(data);
+	}
+	return data.renderKey;
+}
+
+function renderKeyText(data) {
 	return data.config.cols.map((c) => [c.name, c.type, (c.options || []).join("\u0001"), headerTooltip(c), c.decimals === undefined ? "" : c.decimals].join("\u0002")).join("\u0003");
 }
 
@@ -1561,6 +1568,35 @@ function fillWidgetCell(wrap, view, td, k, colIndex, cell) {
 	}
 }
 
+// The widget DOMs (`.tf-lp-wrap`) not yet cleaned up, so a rebuilt table can take over its old DOM.
+const liveWraps = new Set();
+
+// The DOM a new widget of the same table can take over instead of building one, or null: a wrap
+// of the same editor whose widget is no longer drawn (no widget of the current decorations has its
+// signature), with the same columns and number of data rows; the closest header line wins.
+// Obsidian's CodeMirror builds a changed table with toDOM without offering the old DOM to
+// updateDOM, and a fresh DOM shows only its first rows, so the editor jumped (measured 2026-11-29).
+function adoptableWrap(view, widget, wraps = liveWraps) {
+	const deco = view.state.field(smartTableField, false);
+	const drawn = new Set();
+	if (deco && typeof deco.between === "function") {
+		deco.between(0, view.state.doc.length, (from, to, value) => {
+			const w = value && (value.widget || (value.spec && value.spec.widget));
+			if (w && w.data) drawn.add(w.data.signature);
+		});
+	}
+	const key = renderKeyOf(widget.data);
+	let best = null;
+	for (const wrap of wraps) {
+		const old = wrap.tfWidget;
+		if (wrap.tfView !== view || !old || old === widget || drawn.has(old.data.signature)) continue;
+		if (renderKeyOf(old.data) !== key || old.data.rows.length !== widget.data.rows.length) continue;
+		const distance = Math.abs(old.data.headerLine - widget.data.headerLine);
+		if (!best || distance < best.distance) best = { wrap, distance };
+	}
+	return best ? best.wrap : null;
+}
+
 // The block widget that renders a whole smart table interactively in Live Preview.
 // Its DOM outlives the widget object: a change of the table's text gives a new widget, which
 // patches the existing DOM (updateDOM) instead of building it again, so the block keeps its
@@ -1572,6 +1608,21 @@ class SmartTableWidget extends WidgetType {
 	}
 	eq(other) {
 		return other && other.data && other.data.signature === this.data.signature;
+	}
+	// The measured height of the shown DOM of this table (same columns and rows, closest header
+	// line), or -1. Without it the editor estimates a rebuilt table from its line count, far below
+	// its real height, and shifts the scroll position by the difference (measured 2026-11-29).
+	get estimatedHeight() {
+		const key = renderKeyOf(this.data);
+		let best = null;
+		for (const wrap of liveWraps) {
+			const old = wrap.tfWidget;
+			if (!old || !wrap.isConnected) continue;
+			if (renderKeyOf(old.data) !== key || old.data.rows.length !== this.data.rows.length) continue;
+			const distance = Math.abs(old.data.headerLine - this.data.headerLine);
+			if (!best || distance < best.distance) best = { distance, height: wrap.offsetHeight };
+		}
+		return best && best.height > 0 ? best.height : -1;
 	}
 	// Patches the DOM of the previous widget of this table when only cell texts changed (same
 	// columns, same number of data rows): only the changed cells are drawn again. Otherwise
@@ -1602,9 +1653,15 @@ class SmartTableWidget extends WidgetType {
 		return true;
 	}
 	toDOM(view) {
+		const adopted = adoptableWrap(view, this);
+		if (adopted && this.updateDOM(adopted, view)) {
+			return adopted;
+		}
 		const wrap = activeDocument.createElement("div");
 		wrap.className = "tf-lp-wrap";
 		wrap.tfWidget = this;
+		wrap.tfView = view;
+		liveWraps.add(wrap);
 
 		// Render context for Markdown text cells; the component owns the rendered
 		// children and is unloaded in destroy().
@@ -1698,9 +1755,15 @@ class SmartTableWidget extends WidgetType {
 		wrap.appendChild(table);
 		return wrap;
 	}
+	// Cleans up a little later, so a new widget of the same table can still take the DOM over
+	// (adoptableWrap); a DOM taken over or still shown is left alone.
 	destroy(dom) {
-		if (dom.tfFrame) cancelAnimationFrame(dom.tfFrame);
-		if (dom.tfComponent) dom.tfComponent.unload();
+		setTimeout(() => {
+			if (dom.tfWidget !== this || dom.isConnected) return;
+			liveWraps.delete(dom);
+			if (dom.tfFrame) cancelAnimationFrame(dom.tfFrame);
+			if (dom.tfComponent) dom.tfComponent.unload();
+		}, 0);
 	}
 	// Right-click a header -> sort the rows by the column, or pick the column's type (rewrites
 	// the type cell or the comment).

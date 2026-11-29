@@ -115,6 +115,13 @@ comment.
   and the editor does not jump. Cells carry only their data row and column (`data-tf-k`, `data-tf-col`);
   controls and click-to-edit look up the source range when used (`liveTableCell`), and `dom.tfWidget` is
   the widget the DOM currently shows.
+- Obsidian's CodeMirror (1.15) builds a changed table with `toDOM` without offering the old DOM to
+  `updateDOM`, so `toDOM` itself takes over the old DOM of the same table (`adoptableWrap` over
+  `liveWraps`; `destroy` cleans up a moment later and only a DOM nobody took over), and
+  `estimatedHeight` returns the measured height of that DOM: without it the editor estimated the rebuilt
+  block from its line count and shifted the scroll position by thousands of pixels.
+  Measured over the Chrome DevTools Protocol (Obsidian started with `--remote-debugging-port=9222`):
+  ticking row 300 of a 400-row table moved `scrollTop` 19080 -> 5431 before, 18805 -> 18805 after.
 - `revealSelectionPlugin`: when a selection lands in a table whose widget just stepped aside (Ctrl+F hit),
   it scrolls the hit into view after the layout settled, because the editor had computed its scroll
   target from the widget's height.

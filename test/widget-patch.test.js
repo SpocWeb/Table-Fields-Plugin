@@ -114,6 +114,45 @@ test("another number of data rows or another column type builds the table anew",
 	assert.strictEqual(retyped.updateDOM(fakeDom(oldWidget), {}), false);
 });
 
+// A fake view whose decorations draw the given widgets.
+function viewDrawing(widgets) {
+	return {
+		state: {
+			doc: { length: 1e6 },
+			field: () => ({ between: (from, to, f) => widgets.forEach((w) => f(0, 1, { widget: w })) }),
+		},
+	};
+}
+
+test("a rebuilt table takes over the DOM of its old widget when that widget is no longer drawn", () => {
+	const oldWidget = widgetOf(TABLE);
+	const newWidget = widgetOf(TABLE.map((l) => l.replace("| b | two |", "| b | TWO |")));
+	const view = viewDrawing([newWidget]);
+	const wrap = { tfWidget: oldWidget, tfView: view };
+	assert.strictEqual(ctx.adoptableWrap(view, newWidget, new Set([wrap])), wrap);
+});
+
+test("a DOM is not taken over from a table still drawn, another editor, or another shape", () => {
+	const oldWidget = widgetOf(TABLE);
+	const newWidget = widgetOf(TABLE.map((l) => l.replace("| b | two |", "| b | TWO |")));
+	const stillDrawn = viewDrawing([newWidget, widgetOf(TABLE)]);
+	assert.strictEqual(ctx.adoptableWrap(stillDrawn, newWidget, new Set([{ tfWidget: oldWidget, tfView: stillDrawn }])), null);
+	const view = viewDrawing([newWidget]);
+	assert.strictEqual(ctx.adoptableWrap(view, newWidget, new Set([{ tfWidget: oldWidget, tfView: viewDrawing([]) }])), null);
+	const longer = widgetOf(TABLE.slice(0, 6).concat(["| d | four |"], TABLE.slice(6)));
+	assert.strictEqual(ctx.adoptableWrap(view, longer, new Set([{ tfWidget: oldWidget, tfView: view }])), null);
+});
+
+test("of two free DOMs the one of the closest header line is taken over", () => {
+	const near = widgetOf(TABLE);
+	const far = widgetOf(["", "", "", "", "", "", "", "", ""].concat(TABLE));
+	const newWidget = widgetOf(TABLE.map((l) => l.replace("| b | two |", "| b | TWO |")));
+	const view = viewDrawing([newWidget]);
+	const a = { tfWidget: far, tfView: view };
+	const b = { tfWidget: near, tfView: view };
+	assert.strictEqual(ctx.adoptableWrap(view, newWidget, new Set([a, b])), b);
+});
+
 test("a DOM that no widget owns is built anew", () => {
 	assert.strictEqual(widgetOf(TABLE).updateDOM({ querySelector: () => null }, {}), false);
 });
