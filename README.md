@@ -196,6 +196,46 @@ the Table Fields syntax and can read, create, and edit your tables for you.
 
 ![The AI skill tab in Table Fields settings, with a Copy to clipboard button and the ready-made prompt.](assets/readme/06-ai-skill-in-settings.png)
 
+## Filters hide rows like Excel column filters and stay in the table
+
+Every header cell has a small funnel.
+Click it to open the column's filter: a search box, **(Select all)**,
+one line per value with how often it occurs, and **OK**, **Cancel** and **Clear**.
+Untick the values to hide and press **OK**:
+those rows disappear, the funnel turns to the accent color,
+and a line under the table says how many rows are shown (`300 of 400 rows`).
+A value's line counts only the rows the other columns' filters show, as in Excel.
+Filters work in Live Preview and in Reading view.
+
+The filter is written into the table itself, as config rows like the option rows,
+so it applies again when you reopen the note, on any device:
+
+    | Task   | Status   | Hours    |
+    | ------ | -------- | -------: |
+    | __text | __select | __float  |
+    | -      | __Todo   | -        |
+    | -      | __Done   | -        |
+    | -      | __h:Done | __h:4>2  |
+    | -      | __h:-    | __s:5>3  |
+    | -      | -        | __h:-5>  |
+    | PRD    | Doing    | 12.5     |
+
+- `__h:<value>` hides the rows with that value, `__s:<value>` shows them.
+  One value per cell; more values go into more rows, like options. `-` means empty cells.
+  The long names `__hide:` and `__show:` are read too.
+- A column with only `__s:` cells shows only those values.
+  Beside `__h:` cells, an `__s:` cell is an exception: `__h:100>` with `__s:50>42` hides everything below 100 except 42 to 50.
+- In a number, date or timespan column, `upper>lower` is a range with the larger bound first:
+  `5>2` is 2 up to below 5, `>-2` is -2 and above, `-5>` is below -5.
+  Dates are written `2026-04-01>2026-03-01`, timespans `2:00:00>1:00:00`.
+  A range typed the other way round (`__h:2>5`) works too and is rewritten larger first once the cursor leaves the table.
+- With more than 25 different values, such a column lists ranges instead of values:
+  3 to 25 of them, one per cluster of values where the values cluster, cut at round numbers, month starts or whole hours.
+  Change the 25 in **Settings → Table Fields → Options → Filter: values listed before ranges**.
+  Text and dropdown columns always list every value; use the search box to narrow a long list.
+- A popup line can show a mixed tick (`–`) when only some of its values are hidden, for example by a hand-written cell.
+  **OK** leaves those values as they are unless you tick or untick the line.
+
 ## Tab padding keeps tables small and aligned in elastic-tabstop editors
 
 Obsidian and most table plugins pad every cell with spaces up to the column's width.
