@@ -205,6 +205,86 @@ function scaleOf(text) {
 	return Number.isFinite(n) ? n : null;
 }
 
+/* ------------------------------ column filters ------------------------------ */
+// Plan table-column-filters (AI root skills/ByteSafeEdit/plans). The tests are the spec:
+// test/filter-rows.test.js (P1), test/filter-ranges.test.js (P2), test/filter-popup.test.js (P3).
+// Keyed config rows `__hide:<tokens>` and `__show:<tokens>` (one row per key, `-` in other columns)
+// give each column col.hide and col.show (token arrays, [] when absent). Tokens are separated by
+// `;` (`\;` and `\|` escaped); `-` stands for blank cells; in a range column (columnKind not null)
+// `a..b` is the range a <= x < b, `..b` and `a..` are open. A value is visible when it matches
+// __show, or when there is a __hide row and it does not match it, or when the column has neither.
+const FILTER_PENDING = (part) => new Error("pending: plan table-column-filters " + part);
+
+// The tokens of a filter cell's text (after `__hide:` / `__show:`), unescaped and trimmed.
+function parseFilterCell(text) {
+	throw FILTER_PENDING("P1");
+}
+
+// Tokens as a filter cell's text: joined by `;`, `;` and `|` inside a token escaped.
+function filterCellText(tokens) {
+	throw FILTER_PENDING("P1");
+}
+
+// The range kind of a column: "number" (int, float, currency, percentage, or an untyped column
+// whose non-blank data values are all numbers), "date", "timespan", or null (no ranges).
+function columnKind(col, values) {
+	throw FILTER_PENDING("P1");
+}
+
+// Whether a cell value matches one filter token in a column of the given kind.
+function tokenMatches(token, value, kind) {
+	throw FILTER_PENDING("P1");
+}
+
+// Whether a cell value is shown under its column's col.hide / col.show.
+function cellVisible(value, col, kind) {
+	throw FILTER_PENDING("P1");
+}
+
+// For the smart table t (findSmartTables entry) in lines: one boolean per data row (config rows
+// skipped, source order), true when every column shows the row's value.
+function visibleDataRows(lines, t) {
+	throw FILTER_PENDING("P1");
+}
+
+// Ascending cut values that divide the values of a range column (numbers: plain numbers, dates:
+// UTC milliseconds, timespans: seconds) into minRanges..maxRanges non-empty ranges: one per mode of
+// a multi-modal distribution (cuts in the valleys), crowded ranges split into equal-count parts,
+// every cut rounded to a readable value of its kind.
+function findRangeCuts(values, kind, opts = { minRanges: 3, maxRanges: 25 }) {
+	throw FILTER_PENDING("P2");
+}
+
+// The lines of a column's filter popup for its data values: [{ label, token, count }]. One line per
+// distinct value (sorted as the column sorts) unless the column is a range column with more than
+// maxValues distinct values: then one line per range of findRangeCuts. Blank cells last, as
+// { label: "(blank)", token: "-" }.
+function filterLines(values, col, maxValues) {
+	throw FILTER_PENDING("P2");
+}
+
+// The tick of a popup line under the column's current filter: "on" when all its values are shown,
+// "off" when none, "mixed" otherwise.
+function lineState(line, values, col) {
+	throw FILTER_PENDING("P3");
+}
+
+// The column's new { hide, show } tokens after OK in the popup: states[i] ("on", "off", "mixed")
+// is the tick of lines[i]. Afterwards every value of an "on" line is shown, every value of an "off"
+// line hidden, and a "mixed" line keeps its values' visibility; __show tokens are kept unless they
+// match a value that must be hidden.
+function filterAfterOk(lines, states, values, col) {
+	throw FILTER_PENDING("P3");
+}
+
+// The document lines with column colIndex of table t set to the hide and show tokens: the cell of
+// the existing `__hide:` / `__show:` row is replaced (`-` when empty), a missing row is added after
+// the last config row (after the --- row when there is none), a row left with only blank cells is
+// removed.
+function withFilterRows(lines, t, colIndex, hide, show) {
+	throw FILTER_PENDING("P3");
+}
+
 // Config encoded inside the table itself in rows of only "__"-prefixed and blank cells:
 //   | Task   | Status   | Due    |    <- header
 //   | ----   | ------   | ----   |    <- delimiter
