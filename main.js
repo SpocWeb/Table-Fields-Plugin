@@ -3251,9 +3251,10 @@ function hasRangeToken(t) {
 	return t.config.cols.some((c) => (c.hide || []).concat(c.show || []).some((tok) => tok.includes(">")));
 }
 
-// A smart table drawn as a widget (the cursor outside it) whose filter cells hold a range with the
-// smaller bound first gets it rewritten larger first (fixedFilterRows), as its own undo step
-// (userEvent TF_PAD, so it is not padded again and the padding plugin does not count it as an edit).
+// A smart table drawn as a widget (the cursor outside it) in an editor on screen, whose filter cells
+// hold a range with the smaller bound first, gets it rewritten larger first (fixedFilterRows), as its
+// own undo step (userEvent TF_PAD, so it is not padded again and the padding plugin does not count it
+// as an edit). An editor in a background tab waits until it is shown (it rewrote the note unseen).
 const filterRangeFixPlugin = ViewPlugin.fromClass(
 	class {
 		constructor(view) {
@@ -3261,7 +3262,7 @@ const filterRangeFixPlugin = ViewPlugin.fromClass(
 			this.schedule();
 		}
 		update(u) {
-			if (u.docChanged || u.selectionSet) this.schedule();
+			if (u.docChanged || u.selectionSet || u.geometryChanged || u.viewportChanged) this.schedule();
 		}
 		schedule() {
 			clearTimeout(this.timer);
@@ -3270,6 +3271,7 @@ const filterRangeFixPlugin = ViewPlugin.fromClass(
 		check() {
 			const state = this.view.state;
 			if (!state.field(editorLivePreviewField, false)) return;
+			if (!this.view.dom.isConnected || this.view.dom.getClientRects().length === 0) return; // not on screen
 			const deco = state.field(smartTableField, false);
 			const entry = smartTablesOf(state);
 			const changes = [];
