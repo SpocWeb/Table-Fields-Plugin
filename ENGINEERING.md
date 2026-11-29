@@ -101,6 +101,9 @@ comment.
 | `lineState` / `filterAfterOk` / `withFilterRows` / `invertStates` | Popup ticks (on, off, mixed), the tokens after OK, the rewrite of the shared filter rows, Invert (matching lines, mixed stays) |
 | `linesSorted` / `sortTableRows` | The popup's sort buttons: the table body sorted by one column, config and filter rows on top, a stable sort (several columns: lowest priority first) |
 | `addFunnel` / `openFilterPopup` / `showFilterCount` | The funnel, popup and `n of m rows` line, shared by Live Preview (`openLiveFilter`, `applyWidgetFilters`) and Reading view (`openReadingFilter`, `writeReadingFilter`) |
+| `withFreeze` / `withFreezeCell` / `linesWithFreeze` / `addFreezeItems` | Frozen panes: `config.freeze` = `{ cols, rows }` from the keyed cell `__f:<rows>` (non-enumerable, not in the render key), its rewrite and the header / data cell menu items |
+| `freezeOffsets` / `frozenBodyCount` / `stickyRules` | The left of each frozen column, the top of each frozen row, and the generated CSS rules of one table (`data-tf-pane`) in `style#tf-sticky-rules` |
+| `stickTable` / `measureSticky` / `updatePins` / `stickNativeTables` / `nativePanesPlugin` | Sticky panes in the DOM: pane mode (the widget wrap, `.el-table` or `.cm-table-widget` scrolls, cells `position: sticky`) or pinned mode (`--tf-pin` moves header and frozen rows along the note); pane scroll kept across rebuilds (`paneScrolls`); Obsidian's table editor styled too |
 | `noteEditor` | The editor to write through: in source and Live Preview mode only; Reading view writes with `vault.process`, because Obsidian 1.15 neither saves nor renders an editor change made there |
 | `headerTooltip` / `headerSuffix` / `decorateHeaderCells` | Header cell tooltip (description, unit, scale) and the Reading view unit suffix |
 | `metaWithType` | Write-back of a header-menu type change into the metadata table (type row cell first, if the type is already there) |

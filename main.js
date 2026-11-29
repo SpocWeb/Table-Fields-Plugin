@@ -44,7 +44,10 @@ const { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } = require(
 // instead of space padding.
 // filterMaxValues: above this many distinct values a number, date or timespan column's filter
 // popup shows ranges instead of single values.
-const DEFAULT_SETTINGS = { tabPadding: false, filterMaxValues: 25 };
+// stickyHeader: every smart table's header is sticky (else only tables with `__f`); stickyMode
+// "pane" (a tall table scrolls in its own pane) or "pinned" (the header moves along the note);
+// paneMaxHeight: a pane's height in % of the window (plan table-sticky-rows-columns, SP7).
+const DEFAULT_SETTINGS = { tabPadding: false, filterMaxValues: 25, stickyHeader: true, stickyMode: "pane", paneMaxHeight: 80 };
 
 // The settings the editor extensions read; the plugin copies its loaded settings in here.
 const activeSettings = Object.assign({}, DEFAULT_SETTINGS);
@@ -364,7 +367,9 @@ function stickyRules(id, cols, left, top, pinned) {
 	if (cols <= 0 && rows === 0) {
 		return "";
 	}
-	const s = '[data-tf-pane="' + id + '"]';
+	// body table.tf-sticky outranks Obsidian's `.markdown-source-view.mod-cm6 .cm-table-widget th`
+	// (position: relative) in its table editor (SP6).
+	const s = 'body table.tf-sticky[data-tf-pane="' + id + '"]';
 	const out = [];
 	for (let i = 0; i < cols; i++) {
 		out.push(s + " tr > :nth-child(" + (i + 1) + ") { position: sticky; left: " + left[i] + "px; z-index: 1; }");
@@ -383,6 +388,234 @@ function stickyRules(id, cols, left, top, pinned) {
 		out.push(s + " tbody tr:nth-child(-n+" + rows + ") > * { transform: translateY(var(--tf-pin, 0px)); }");
 	}
 	return out.join("\n");
+}
+
+// The tables with sticky panes: table element -> { host, freeze, bodyCount, key, pinned, block, pin,
+// restore }. host scrolls the table in pane mode (the widget's .tf-lp-wrap, Reading view's
+// .el-table, Obsidian's .cm-table-widget) or is null; bodyCount() gives the body rows to freeze;
+// key names the table across rebuilds (paneScrolls). Entries of tables no longer in the page are
+// dropped at the next measure.
+const stickyTables = new Map();
+// Per document: { style, ro, onScroll, frame, pinFrame, css } (stickyStateOf).
+const stickyDocs = new Map();
+// The last scroll position of a pane by table key, so a table drawn again (after an edit, a tick in
+// Reading view, the hand-over to Obsidian's table editor and back) shows the same rows.
+const paneScrolls = new Map();
+let stickyNextId = 1;
+
+function stickyPinned() {
+	return activeSettings.stickyMode === "pinned";
+}
+
+// Registers table for sticky panes (or updates its entry) and styles it as the settings say.
+function stickTable(table, host, freeze, bodyCount, key) {
+	const old = stickyTables.get(table);
+	const e = Object.assign(old || { block: 0, pin: -1, restore: null }, { host, freeze: freeze || null, bodyCount, key });
+	if (host && host.tfPaneKey !== key) {
+		// A new pane for this table: scroll it to where the table's last pane was.
+		host.tfPaneKey = key;
+		const at = key ? paneScrolls.get(key) : null;
+		e.restore = at ? { top: at.top, left: at.left, until: Date.now() + 2000 } : null;
+		if (!host.tfPaneListener) {
+			host.tfPaneListener = () => {
+				if (host.tfPaneKey && host.classList.contains("tf-pane")) {
+					paneScrolls.set(host.tfPaneKey, { top: host.scrollTop, left: host.scrollLeft });
+				}
+			};
+			host.addEventListener("scroll", host.tfPaneListener, { passive: true });
+		}
+	}
+	stickyTables.set(table, e);
+	table.tfSticky = e; // a table that leaves the page and comes back is registered again (stickyStateOf)
+	applySticky(table, e);
+	const st = stickyStateOf(table.ownerDocument);
+	st.ro.observe(table);
+	scheduleSticky(table.ownerDocument);
+}
+
+// Sets the classes of a registered table: sticky when it has a freeze or every header is sticky.
+function applySticky(table, e) {
+	const on = !!e.freeze || activeSettings.stickyHeader !== false;
+	e.pinned = on && stickyPinned();
+	if (on && !table.dataset.tfPane) {
+		table.dataset.tfPane = String(stickyNextId++);
+	}
+	table.classList.toggle("tf-sticky", on);
+	table.classList.toggle("tf-pinned", e.pinned);
+	if (e.host) {
+		e.host.classList.toggle("tf-pane", on && !e.pinned);
+	}
+	if (!e.pinned && e.pin !== -1) {
+		table.style.removeProperty("--tf-pin");
+		e.pin = -1;
+	}
+}
+
+// After a settings change: every registered table styled and measured again.
+function restickAll() {
+	for (const [table, e] of stickyTables) {
+		applySticky(table, e);
+	}
+	for (const doc of stickyDocs.keys()) {
+		scheduleSticky(doc);
+	}
+}
+
+function stickyStateOf(doc) {
+	let st = stickyDocs.get(doc);
+	if (!st) {
+		const style = doc.createElement("style");
+		style.id = "tf-sticky-rules";
+		doc.head.appendChild(style);
+		const win = doc.defaultView || window;
+		// A table changed size, or came (back) into the page: Reading view post-processes a section
+		// before it is attached, and the first measure drops tables not in the page.
+		const ro = new win.ResizeObserver((entries) => {
+			for (const entry of entries) {
+				const table = entry.target;
+				if (table.isConnected && table.tfSticky && !stickyTables.has(table)) {
+					stickyTables.set(table, table.tfSticky);
+					applySticky(table, table.tfSticky);
+				}
+			}
+			scheduleSticky(doc);
+		});
+		const onScroll = () => schedulePins(doc);
+		doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
+		st = { style, ro, onScroll, frame: 0, pinFrame: 0, css: null };
+		stickyDocs.set(doc, st);
+	}
+	return st;
+}
+
+// Removes the style sheets and listeners (plugin unload).
+function unstickAll() {
+	for (const [doc, st] of stickyDocs) {
+		st.style.remove();
+		st.ro.disconnect();
+		doc.removeEventListener("scroll", st.onScroll, { capture: true });
+		const win = doc.defaultView || window;
+		if (st.frame) win.cancelAnimationFrame(st.frame);
+		if (st.pinFrame) win.cancelAnimationFrame(st.pinFrame);
+	}
+	stickyDocs.clear();
+	for (const [table, e] of stickyTables) {
+		table.classList.remove("tf-sticky", "tf-pinned");
+		table.style.removeProperty("--tf-pin");
+		if (e.host) e.host.classList.remove("tf-pane");
+	}
+	stickyTables.clear();
+}
+
+function scheduleSticky(doc) {
+	const st = stickyStateOf(doc);
+	if (st.frame) return;
+	st.frame = (doc.defaultView || window).requestAnimationFrame(() => {
+		st.frame = 0;
+		measureSticky(doc);
+	});
+}
+
+function schedulePins(doc) {
+	const st = stickyDocs.get(doc);
+	if (!st || st.pinFrame) return;
+	st.pinFrame = (doc.defaultView || window).requestAnimationFrame(() => {
+		st.pinFrame = 0;
+		updatePins(doc);
+	});
+}
+
+// Measures the frozen columns and rows of every sticky table of doc, writes their rules into the
+// document's style sheet (only when they changed), scrolls new panes back to their last position
+// and places pinned headers.
+function measureSticky(doc) {
+	const st = stickyStateOf(doc);
+	const parts = ["body { --tf-pane-max: " + (Number(activeSettings.paneMaxHeight) || DEFAULT_SETTINGS.paneMaxHeight) + "vh; }"];
+	for (const [table, e] of stickyTables) {
+		if (table.ownerDocument !== doc) continue;
+		if (!table.isConnected) {
+			stickyTables.delete(table); // still observed: it is registered again when it comes back
+			continue;
+		}
+		if (!table.classList.contains("tf-sticky")) continue;
+		const head = table.tHead && table.tHead.rows[0];
+		const headHeight = table.tHead ? table.tHead.getBoundingClientRect().height : 0;
+		e.block = headHeight;
+		if (e.freeze && head) {
+			const widths = Array.from(head.cells).map((c) => c.getBoundingClientRect().width);
+			const body = table.tBodies[0];
+			const k = Math.min(e.bodyCount ? e.bodyCount() : 0, body ? body.rows.length : 0);
+			const heights = [headHeight];
+			for (let i = 0; i < k; i++) {
+				heights.push(body.rows[i].getBoundingClientRect().height);
+			}
+			const off = freezeOffsets(widths, heights, { cols: e.freeze.cols, rows: k });
+			parts.push(stickyRules(table.dataset.tfPane, off.left.length, off.left, off.top, e.pinned));
+			e.block = heights.reduce((a, b) => a + b, 0);
+		}
+		if (e.restore && e.host) {
+			e.host.scrollTop = e.restore.top;
+			e.host.scrollLeft = e.restore.left;
+			const reached = Math.abs(e.host.scrollTop - e.restore.top) < 1 && Math.abs(e.host.scrollLeft - e.restore.left) < 1;
+			if (reached || Date.now() > e.restore.until) {
+				e.restore = null;
+			}
+		}
+	}
+	const css = parts.filter((p) => p !== "").join("\n");
+	if (css !== st.css) {
+		st.css = css;
+		st.style.textContent = css;
+	}
+	updatePins(doc);
+}
+
+// Pinned mode: moves the header (and frozen rows) of each pinned table of doc down by how far the
+// table's top has passed the top of its note, at most until the table's end (SP10).
+function updatePins(doc) {
+	for (const [table, e] of stickyTables) {
+		if (!e.pinned || table.ownerDocument !== doc || !table.isConnected) continue;
+		const scroller = table.closest(".cm-scroller, .markdown-preview-view");
+		if (!scroller) continue;
+		const box = table.getBoundingClientRect();
+		const pin = Math.round(Math.max(0, Math.min(scroller.getBoundingClientRect().top - box.top, box.height - e.block)));
+		if (pin !== e.pin) {
+			e.pin = pin;
+			table.style.setProperty("--tf-pin", pin + "px");
+		}
+	}
+}
+
+// The key of a table in an editor across rebuilds: the note and the header line.
+function liveTableKey(view, headerLine) {
+	const info = view.state.field(editorInfoField, false);
+	return "lp:" + (info && info.file ? info.file.path : "") + ":" + headerLine;
+}
+
+// Styles Obsidian's own table editor of each smart table in the editor (SP6): its .cm-table-widget
+// is the pane, its body rows are every source row (config rows included).
+function stickNativeTables(view) {
+	const entry = smartTablesOf(view.state);
+	for (const el of view.dom.querySelectorAll(".cm-table-widget")) {
+		const table = el.querySelector("table");
+		if (!table) continue;
+		let pos;
+		try {
+			pos = view.posAtDOM(el);
+		} catch (e) {
+			continue;
+		}
+		const item = entry.tables.find((x) => pos >= x.from && pos <= x.to);
+		if (!item) continue;
+		const t = item.t;
+		const configLines = new Set(t.configLines || []);
+		const isConfig = [];
+		for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
+			isConfig.push(configLines.has(ln));
+		}
+		const freeze = t.config.freeze;
+		stickTable(table, el, freeze, () => frozenBodyCount(isConfig, freeze ? freeze.rows : 0), liveTableKey(view, t.headerLine));
+	}
 }
 
 /* ------------------------------ column filters ------------------------------ */
@@ -1596,7 +1829,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		// that replaces the table's source lines with our own interactive table widget.
 		// Highest precedence: Obsidian's own table widget replaces the same lines, and for
 		// replace decorations on the same range the higher-precedence source wins.
-		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin, filterRangeFixPlugin]);
+		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin, filterRangeFixPlugin, nativePanesPlugin]);
 
 		this.addCommand({
 			id: "mark-as-table-fields",
@@ -1614,12 +1847,14 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		if (openFilter) {
 			openFilter.close(); // an open filter popup would stay in the page without its listeners
 		}
+		unstickAll();
 		console.log("[table-fields] unloaded");
 	}
 
 	async saveSettings() {
 		Object.assign(activeSettings, this.settings);
 		await this.saveData(this.settings);
+		restickAll();
 	}
 
 	/* --- rendering path (Reading view + inactive Live Preview tables) --- */
@@ -1667,11 +1902,26 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 				Array.from(table.querySelectorAll("thead th")).forEach((th, colIndex) => {
 					if (config.cols[colIndex]) {
 						addFunnel(th, config.cols[colIndex], (funnel) => this.openReadingFilter(el, ctx, colIndex, funnel));
+						th.addEventListener("contextmenu", (evt) => {
+							evt.preventDefault();
+							const menu = new Menu();
+							addFreezeItems(menu, colIndex, config.freeze, (c, n) =>
+								this.writeReadingTable(el, ctx, (all, now) => linesWithFreeze(all, now, c, n, activeSettings.tabPadding))
+							);
+							menu.showAtMouseEvent(evt);
+						});
 					}
 				});
 				if (table.parentElement) {
 					showFilterCount(table.parentElement, table, visible);
 				}
+				// Sticky panes (P3): Obsidian's .el-table around the table is the pane; config rows are
+				// hidden body rows, counted so the frozen rows are the first data rows. Before
+				// keepTickedRow, so the pane is scrolled back before the note is.
+				const host = table.parentElement && table.parentElement.classList.contains("el-table") ? table.parentElement : null;
+				const isConfig = rows.map((tr, rowIndex) => configLines.has(info.lineStart + 2 + rowIndex));
+				const freeze = config.freeze;
+				stickTable(table, host, freeze, () => frozenBodyCount(isConfig, freeze ? freeze.rows : 0), "rv:" + ctx.sourcePath + ":" + info.lineStart);
 				this.keepTickedRow(el, ctx, info, table);
 			}
 		} catch (e) {
@@ -2852,21 +3102,7 @@ function openLiveFilter(view, wrap, colIndex, anchor) {
 	if (!item) {
 		return;
 	}
-	// Replaces the table's lines (as it is now) by rewrite(lines, t) (linesWithFilter / linesSorted).
-	const write = (rewrite) => {
-		const now = tableItemOfWrap(view, wrap);
-		if (!now) {
-			return;
-		}
-		const doc = view.state.doc;
-		const changed = rewrite(doc.toString().split("\n"), now.t);
-		const insert = changed.lines.slice(changed.from, changed.to + 1).join("\n");
-		const from = doc.line(now.t.headerLine + 1).from;
-		const to = doc.line(now.t.lastRowLine + 1).to;
-		if (insert !== doc.sliceString(from, to)) {
-			view.dispatch({ changes: { from, to, insert }, userEvent: TF_WRITE });
-		}
-	};
+	const write = (rewrite) => writeLiveTable(view, wrap, rewrite);
 	openFilterPopup(
 		anchor,
 		smartTablesOf(view.state).text.split("\n"),
@@ -2876,6 +3112,73 @@ function openLiveFilter(view, wrap, colIndex, anchor) {
 		(descending) => write((lines, t) => linesSorted(lines, t, colIndex, descending, false))
 	);
 }
+
+// Replaces the lines of the widget's table (as it is now) by rewrite(lines, t) (linesWithFilter,
+// linesSorted, linesWithFreeze) in one change (userEvent TF_WRITE, so tab padding applies).
+function writeLiveTable(view, wrap, rewrite) {
+	const now = tableItemOfWrap(view, wrap);
+	if (!now) {
+		return;
+	}
+	const doc = view.state.doc;
+	const changed = rewrite(doc.toString().split("\n"), now.t);
+	const insert = changed.lines.slice(changed.from, changed.to + 1).join("\n");
+	const from = doc.line(now.t.headerLine + 1).from;
+	const to = doc.line(now.t.lastRowLine + 1).to;
+	if (insert !== doc.sliceString(from, to)) {
+		view.dispatch({ changes: { from, to, insert }, userEvent: TF_WRITE });
+	}
+}
+
+// The freeze commands of a header's context menu (SP9), in Live Preview and Reading view:
+// write(col, rows) sets the freeze (col null removes it).
+function addFreezeItems(menu, colIndex, freeze, write) {
+	menu.addItem((item) => item.setTitle("Freeze columns up to here").setIcon("snowflake").onClick(() => write(colIndex, freeze ? freeze.rows : 0)));
+	for (const n of [0, 1, 2, 3, 5, 10]) {
+		menu.addItem((item) =>
+			item
+				.setTitle("Freeze rows: " + n)
+				.setChecked(!!freeze && freeze.rows === n)
+				.onClick(() => write(freeze ? freeze.cols - 1 : 0, n))
+		);
+	}
+	if (freeze) {
+		menu.addItem((item) => item.setTitle("Unfreeze").setIcon("x").onClick(() => write(null, 0)));
+	}
+}
+
+// The data rows a widget freezes now (its current widget's freeze).
+function widgetFreezeRows(wrap) {
+	const f = wrap.tfWidget && wrap.tfWidget.data.config.freeze;
+	return f ? f.rows : 0;
+}
+
+// Gives the widget's table its sticky panes (SP4-SP7).
+function stickWidget(view, wrap) {
+	const table = wrap.querySelector("table");
+	if (table) {
+		const data = wrap.tfWidget.data;
+		stickTable(table, wrap, data.config.freeze, () => widgetFreezeRows(wrap), liveTableKey(view, data.headerLine));
+	}
+}
+
+// Styles Obsidian's table editor of smart tables (SP6) after each update that may have drawn one.
+const nativePanesPlugin = ViewPlugin.fromClass(
+	class {
+		constructor(view) {
+			this.view = view;
+			this.schedule();
+		}
+		update(u) {
+			if (u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || u.transactions.some((tr) => tr.effects.length > 0)) {
+				this.schedule();
+			}
+		}
+		schedule() {
+			this.view.requestMeasure({ key: this, read: () => null, write: () => stickNativeTables(this.view) });
+		}
+	}
+);
 
 // The widget DOMs (`.tf-lp-wrap`) not yet cleaned up, so a rebuilt table can take over its old DOM.
 const liveWraps = new Set();
@@ -2963,6 +3266,7 @@ class SmartTableWidget extends WidgetType {
 		if ((this.data.visible || old.data.visible) && applyWidgetFilters(dom)) {
 			view.requestMeasure();
 		}
+		stickWidget(view, dom); // the freeze may have changed (it is not part of the render key)
 		return true;
 	}
 	toDOM(view) {
@@ -3006,6 +3310,10 @@ class SmartTableWidget extends WidgetType {
 			if (!live) return;
 			evt.preventDefault();
 			const range = { from: live.item.from, to: live.item.to, since: Date.now() };
+			if (wrap.classList.contains("tf-pane")) {
+				// Obsidian's table editor takes over the pane at this scroll position (stickTable).
+				paneScrolls.set(liveTableKey(view, wrap.tfWidget.data.headerLine), { top: wrap.scrollTop, left: wrap.scrollLeft });
+			}
 			view.dispatch({ effects: editTable.of(range), selection: { anchor: cellSourcePos(live.cell) } });
 			requestAnimationFrame(() => {
 				if (!clickNativeCell(view, range, live.nativeRow, hit.col)) {
@@ -3028,8 +3336,9 @@ class SmartTableWidget extends WidgetType {
 			th.setAttr("title", (tip !== "" ? tip + "\n" : "") + "Right-click to set column type or sort");
 			th.addEventListener("contextmenu", (evt) => {
 				evt.preventDefault();
+				evt.stopPropagation(); // not the data cell menu below
 				const current = wrap.tfWidget;
-				current.showColumnMenu(view, colIndex, current.data.config.cols[colIndex], evt);
+				current.showColumnMenu(view, colIndex, current.data.config.cols[colIndex], evt, wrap);
 			});
 			addFunnel(th, col, (funnel) => openLiveFilter(view, wrap, colIndex, funnel));
 			htr.appendChild(th);
@@ -3068,6 +3377,28 @@ class SmartTableWidget extends WidgetType {
 		table.appendChild(tbody);
 		wrap.appendChild(table);
 		showFilterCount(wrap, table, this.data.visible);
+		// A data cell's right-click: freeze the rows and columns through it (SP9).
+		wrap.addEventListener("contextmenu", (evt) => {
+			const cell = evt.target && evt.target.closest ? evt.target.closest("td[" + ROW_ATTR + "]") : null;
+			if (!cell) {
+				return;
+			}
+			const row = Number(cell.getAttribute(ROW_ATTR));
+			const col = Number(cell.getAttribute(COL_ATTR));
+			if (!Number.isFinite(row) || !Number.isFinite(col)) {
+				return;
+			}
+			evt.preventDefault();
+			const freeze = wrap.tfWidget.data.config.freeze;
+			const write = (c, n) => writeLiveTable(view, wrap, (lines, t) => linesWithFreeze(lines, t, c, n, false));
+			const menu = new Menu();
+			menu.addItem((item) => item.setTitle("Freeze up to here").setIcon("snowflake").onClick(() => write(col, row + 1)));
+			if (freeze) {
+				menu.addItem((item) => item.setTitle("Unfreeze").setIcon("x").onClick(() => write(null, 0)));
+			}
+			menu.showAtMouseEvent(evt);
+		});
+		stickWidget(view, wrap);
 		return wrap;
 	}
 	// Cleans up a little later, so a new widget of the same table can still take the DOM over
@@ -3082,11 +3413,15 @@ class SmartTableWidget extends WidgetType {
 	}
 	// Right-click a header -> sort the rows by the column, or pick the column's type (rewrites
 	// the type cell or the comment).
-	showColumnMenu(view, colIndex, col, evt) {
+	showColumnMenu(view, colIndex, col, evt, wrap) {
 		const menu = new Menu();
 		menu.addItem((item) => item.setTitle("Sort ascending").setIcon("arrow-up-narrow-wide").onClick(() => this.sortRows(view, colIndex, false)));
 		menu.addItem((item) => item.setTitle("Sort descending").setIcon("arrow-down-wide-narrow").onClick(() => this.sortRows(view, colIndex, true)));
 		menu.addSeparator();
+		if (wrap) {
+			addFreezeItems(menu, colIndex, this.data.config.freeze, (c, n) => writeLiveTable(view, wrap, (lines, t) => linesWithFreeze(lines, t, c, n, false)));
+			menu.addSeparator();
+		}
 		menu.addItem((i) => i.setTitle("Column: " + col.name).setDisabled(true));
 		menu.addSeparator();
 		const types = ["text", "box", "select", "date", "int", "float", "currency", "percentage", "timespan"];
@@ -3324,6 +3659,12 @@ function clickNativeCell(view, range, row, col) {
 	const tr = row < 0 ? table.tHead && table.tHead.rows[0] : table.tBodies[0] && table.tBodies[0].rows[row];
 	const cell = tr && tr.cells[col];
 	if (!cell) return false;
+	// Sticky panes: Obsidian's table becomes a pane at the widget's scroll position before the click.
+	stickNativeTables(view);
+	measureSticky(view.dom.ownerDocument);
+	if (widget.classList.contains("tf-pane")) {
+		cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}
 	const target = cell.querySelector(".table-cell-wrapper") || cell;
 	const box = target.getBoundingClientRect();
 	const win = cell.ownerDocument.defaultView;
@@ -3648,6 +3989,15 @@ function buildUsageMd(img) {
 	"- Ascending and Descending sort the table at once. Equal values keep their order, so to sort by",
 	"  several columns, sort by the least important first and the most important last.",
 	"",
+	"## Frozen rows and columns",
+	"",
+	"The header row stays visible while a table scrolls. Right-click a header for Freeze columns up",
+	"to here, Freeze rows (0-10 data rows below the header) and Unfreeze; in Live Preview a data",
+	"cell's Freeze up to here freezes the rows and columns through it. The freeze is a config cell",
+	"in the last frozen column (__f:2 = these columns and 2 rows); frozen rows come with at least",
+	"the first column. Options tab: Sticky header, Sticky mode (Pane: a tall table scrolls in its",
+	"own pane; Pinned: the header stays at the top of the note while the table passes), Pane height.",
+	"",
 	"## Good to know",
 	"",
 	"- Your values stay plain, readable text; the pretty formatting is only on screen.",
@@ -3692,6 +4042,9 @@ const SKILL_TEXT = [
 	"  those values; beside __h: an __s: is an exception. In number, date and timespan columns",
 	"  upper>lower is a range, larger bound first: 5>2 is 2 <= x < 5, >-2 is x >= -2, -5> is x < -5.",
 	"  Rows a filter hides are still data: read and edit them as usual.",
+	"- Freeze cell: __f:<rows> in a config row (it may share a filter or unit row) freezes the",
+	"  columns from the first through its own column and <rows> data rows below the header (Excel's",
+	"  frozen panes); only one per table, the last one counts. It changes only the display.",
 	"- All other rows are data rows. Never add a second --- row: Obsidian deletes it.",
 	"Older tables may have the type and option rows unprefixed right after the --- row, ended by a",
 	"row of === or ---, or an HTML comment above the table (<!-- table-fields ... cols: ... -->)",
@@ -3854,6 +4207,51 @@ class TableFieldsSettingTab extends PluginSettingTab {
 						return;
 					}
 					this.plugin.settings.filterMaxValues = n;
+					await this.plugin.saveSettings();
+				});
+			});
+		new Setting(el)
+			.setName("Sticky header")
+			.setDesc(
+				"The header row of every Table Fields table stays visible while the table scrolls (Live Preview, " +
+				"Reading view and Obsidian's table editor). Off: only tables with a __f: cell (frozen rows and columns) stick."
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.stickyHeader !== false).onChange(async (value) => {
+					this.plugin.settings.stickyHeader = value;
+					await this.plugin.saveSettings();
+				})
+			);
+		new Setting(el)
+			.setName("Sticky mode")
+			.setDesc(
+				"Pane: a table taller than the pane height scrolls in its own pane, header and frozen rows and columns " +
+				"stay inside it. Pinned: the note scrolls as usual and the header (and frozen rows) stays at the top of " +
+				"the note while the table passes. Frozen columns stick in both."
+			)
+			.addDropdown((dd) =>
+				dd
+					.addOption("pane", "Pane")
+					.addOption("pinned", "Pinned")
+					.setValue(this.plugin.settings.stickyMode === "pinned" ? "pinned" : "pane")
+					.onChange(async (value) => {
+						this.plugin.settings.stickyMode = value;
+						await this.plugin.saveSettings();
+					})
+			);
+		new Setting(el)
+			.setName("Pane height")
+			.setDesc("Pane mode: the largest height of a table, in % of the window height. 20-100, default 80.")
+			.addText((text) => {
+				text.inputEl.type = "number";
+				text.inputEl.min = "20";
+				text.inputEl.max = "100";
+				text.setValue(String(this.plugin.settings.paneMaxHeight)).onChange(async (value) => {
+					const n = Math.round(Number(value));
+					if (!Number.isFinite(n) || n < 20 || n > 100) {
+						return;
+					}
+					this.plugin.settings.paneMaxHeight = n;
 					await this.plugin.saveSettings();
 				});
 			});

@@ -146,6 +146,52 @@
 	font-size: 0.85em;
 }
 
+/* Sticky panes (plan table-sticky-rows-columns): the header sticks; frozen columns and rows get
+   their offsets from generated rules (style#tf-sticky-rules). Sticky cells need separate borders
+   (collapsed borders belong to the table and vanish while a cell is stuck) and opaque backgrounds. */
+table.tf-sticky {
+	border-collapse: separate;
+	border-spacing: 0;
+}
+
+table.tf-sticky tbody tr > * {
+	border-top-width: 0;
+}
+
+table.tf-sticky tr > :not(:first-child) {
+	border-left-width: 0;
+}
+
+table.tf-sticky thead th {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	/* the theme's header colour over an opaque page colour */
+	background: linear-gradient(var(--table-header-background, transparent), var(--table-header-background, transparent)), var(--background-primary);
+}
+
+table.tf-lp-table.tf-sticky thead th {
+	background: var(--background-secondary);
+}
+
+/* Obsidian's table editor sets position: relative on its cells with a longer selector */
+.markdown-source-view.mod-cm6 .cm-table-widget table.tf-sticky thead th {
+	position: sticky;
+}
+
+/* Pinned mode: the header moves down while the table passes the top of the note (--tf-pin) */
+table.tf-sticky.tf-pinned thead th {
+	transform: translateY(var(--tf-pin, 0px));
+}
+
+/* Pane mode: a tall table scrolls in its own pane (the widget wrap, .el-table, Obsidian's table editor) */
+.tf-lp-wrap.tf-pane,
+.el-table.tf-pane,
+.markdown-source-view.mod-cm6 .cm-embed-block.cm-table-widget.tf-pane {
+	max-height: var(--tf-pane-max, 80vh);
+	overflow: auto;
+}
+
 /* Column filters: rows the filters hide, the funnel in each header cell, the count line */
 .tf-table tr.tf-filtered {
 	display: none;

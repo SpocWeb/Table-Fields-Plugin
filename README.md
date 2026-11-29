@@ -244,6 +244,33 @@ so it applies again when you reopen the note, on any device:
 - A popup line can show a mixed tick (`–`) when only some of its values are hidden, for example by a hand-written cell.
   **OK** leaves those values as they are unless you tick or untick the line.
 
+## Frozen rows and columns
+
+The header row of a Table Fields table stays visible while the table scrolls,
+in Live Preview, in Reading view and in Obsidian's table editor.
+Like Excel's frozen panes, you can also freeze the first columns and the first data rows:
+right-click a header for **Freeze columns up to here**, **Freeze rows** (0, 1, 2, 3, 5 or 10 data rows below the header) and **Unfreeze**.
+In Live Preview, a data cell's **Freeze up to here** freezes the rows and columns through that cell.
+
+The freeze is one config cell in the last frozen column, so it travels with the note:
+
+    | Code   | Name   | Region   |
+    | ------ | ------ | -------- |
+    | __text | __text | __select |
+    | -      | __f:2  | -        |
+    | C001   | Item 1 | North    |
+
+`__f:2` in Name freezes the columns Code and Name and the first 2 data rows.
+Frozen rows always come with at least the first column; `__f:0` freezes only columns.
+The cell may share a row with filter or unit cells.
+
+**Settings → Table Fields → Options**:
+
+- **Sticky header**: on by default; off leaves only tables with a `__f:` cell sticky.
+- **Sticky mode**: **Pane** (default) gives a table taller than the pane its own scrollbars, with header, frozen rows and columns kept inside it;
+  **Pinned** keeps the note scrolling as usual and holds the header (and frozen rows) at the top of the note while the table passes.
+- **Pane height**: the largest height of a pane in % of the window, default 80.
+
 ## Tab padding keeps tables small and aligned in elastic-tabstop editors
 
 Obsidian and most table plugins pad every cell with spaces up to the column's width.
