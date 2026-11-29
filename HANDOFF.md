@@ -24,17 +24,28 @@ in the AI root: `skills/ByteSafeEdit/plans/table-column-filters.md` and `DECISIO
      `estimatedHeight` returns the measured height (without it the view still shifted 5600 px).
      Run one by probe (3 ticks, `scrollTop` unchanged); run two: the user's ticks 2026-11-29 ("now it worked").
      Run three: the next real use.
-- Filter spec 693d6fd: stubs in `main.js` (section "column filters") and 37 pending tests
-  (`test/filter-rows.test.js` P1, `test/filter-ranges.test.js` P2, `test/filter-popup.test.js` P3), red against the stubs.
-- Test note: `<obsidian-root>/TestVault/Table-Fields-Samples.md`; the plugin folder is linked into that vault as a junction.
+- Filter spec 693d6fd: stubs in `main.js` (section "column filters") and 37 tests
+  (`test/filter-rows.test.js` P1, `test/filter-ranges.test.js` P2, `test/filter-popup.test.js` P3).
+- Plan listened 2026-11-29 (cb8aaeee). Column filters built, one commit per part:
+  P1 7a67647, P2 dd30283, P3 bc10c19, P4 e0316d4, P5 d93b4db, P6 9974fc4, fixer on screen only b652162.
+  `npm test`: 199 tests, 0 failed, none pending; only the three pending markers changed in `test/`.
+  New decisions CF23-CF25 in the plan's DECISIONS.md: non-enumerable `col.hide` / `col.show`
+  (three older metadata tests compare whole column objects), Reading view writes through `vault.process`
+  (Obsidian 1.15.1 neither saves nor renders an editor change made in Reading view), range fixer only in an editor on screen.
+- P4/P5 checked by CDP probe (details in the commit messages). The 95 px Reading view shift did not reproduce
+  once Reading view writes through `vault.process`; `keepTickedRow` stays as a guard.
+- Probe notes: Obsidian behind other windows reports `visibilityState` hidden and pauses animation frames;
+  `require("@electron/remote").getCurrentWindow().webContents.setBackgroundThrottling(false)` makes them run without raising the window
+  (set back to true afterwards). Helper: PowerShell `ClientWebSocket` script, `Page.bringToFront`, `Runtime.evaluate`, `Input.dispatchMouseEvent`.
+- Test note: `<obsidian-root>/TestVault/Table-Fields-Samples.md` (local git repo, no remote); the plugin folder is linked into that vault as a junction.
+  Section 7 "Filters" added (TestVault b30d350): expected 4 of 8 rows, its `__h:2>5` turns into `__h:5>2` in Live Preview.
 
 ## Next
 
-1. The user listens to the plan (recording in the listen tray, v3 plus small later edits; re-render only if asked).
-2. Build P1-P7 as the plan says; remove a part's `pending` marker only, never edit a test.
-   Reading view: keep the ticked row in place (it lands about 95 px lower today), part of P5.
-3. Check P4/P5 with the CDP probe before the user's run: start Obsidian with `--remote-debugging-port=9222`,
-   evaluate JavaScript in the note's window (PowerShell `ClientWebSocket`, `Page.bringToFront` first), click with `Input.dispatchMouseEvent`.
+1. The user's run one in TestVault: plan "Verification" steps 1-6, plus section 7 of the sample note.
+2. Runs two and three: the next two real uses, recorded in the plan with date and result.
+3. Open observation: Due (two modes, March and October) gets ranges on day starts inside its modes
+   (2026-03-13, 2026-03-20), month starts elsewhere; the plan's run-one step 4 expects month starts.
 4. After the filters passed run one: sticky rows and columns (Excel-like frozen panes, Live Preview and Reading view),
    plan `skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` in the AI root (status parked; decisions SP1, SP2).
    It starts with three open decisions (SP-A to SP-C) and a CDP probe (P0); the Live Preview wrapper's `overflow-x: auto`
