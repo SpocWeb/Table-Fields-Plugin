@@ -208,22 +208,14 @@ function scaleOf(text) {
 /* ------------------------------ column filters ------------------------------ */
 // Plan table-column-filters (AI root skills/ByteSafeEdit/plans). The tests are the spec:
 // test/filter-rows.test.js (P1), test/filter-ranges.test.js (P2), test/filter-popup.test.js (P3).
-// Keyed config rows `__hide:<tokens>` and `__show:<tokens>` (one row per key, `-` in other columns)
-// give each column col.hide and col.show (token arrays, [] when absent). Tokens are separated by
-// `;` (`\;` and `\|` escaped); `-` stands for blank cells; in a range column (columnKind not null)
-// `a..b` is the range a <= x < b, `..b` and `a..` are open. A value is visible when it matches
-// __show, or when there is a __hide row and it does not match it, or when the column has neither.
+// Filter rows are config rows of keyed filter cells, one token per cell: `__h:<token>` hides,
+// `__s:<token>` shows (`__hide:` / `__show:` read as the same; a space after the colon is allowed;
+// `\|` is a pipe). Like option rows, row k holds the k-th token of each column, `-` elsewhere.
+// They give each column col.hide and col.show (token arrays, [] when absent). `-` stands for blank
+// cells; in a range column (columnKind not null) `a..b` is the range a <= x < b, `..b` and `a..`
+// are open. A value is visible when it matches __s, or when the column has __h tokens and it
+// matches none, or when the column has neither.
 const FILTER_PENDING = (part) => new Error("pending: plan table-column-filters " + part);
-
-// The tokens of a filter cell's text (after `__hide:` / `__show:`), unescaped and trimmed.
-function parseFilterCell(text) {
-	throw FILTER_PENDING("P1");
-}
-
-// Tokens as a filter cell's text: joined by `;`, `;` and `|` inside a token escaped.
-function filterCellText(tokens) {
-	throw FILTER_PENDING("P1");
-}
 
 // The range kind of a column: "number" (int, float, currency, percentage, or an untyped column
 // whose non-blank data values are all numbers), "date", "timespan", or null (no ranges).
@@ -271,16 +263,17 @@ function lineState(line, values, col) {
 
 // The column's new { hide, show } tokens after OK in the popup: states[i] ("on", "off", "mixed")
 // is the tick of lines[i]. Afterwards every value of an "on" line is shown, every value of an "off"
-// line hidden, and a "mixed" line keeps its values' visibility; __show tokens are kept unless they
+// line hidden, and a "mixed" line keeps its values' visibility; __s tokens are kept unless they
 // match a value that must be hidden.
 function filterAfterOk(lines, states, values, col) {
 	throw FILTER_PENDING("P3");
 }
 
-// The document lines with column colIndex of table t set to the hide and show tokens: the cell of
-// the existing `__hide:` / `__show:` row is replaced (`-` when empty), a missing row is added after
-// the last config row (after the --- row when there is none), a row left with only blank cells is
-// removed.
+// The document lines with column colIndex of table t set to the hide and show tokens: the column's
+// old filter cells become `-`, then each token (hide first, then show, written `__h:<token>` /
+// `__s:<token>`, `|` as `\|`) goes into the first filter row whose cell in that column is blank; a
+// new filter row is added after the last config row (after the --- row when there is none) when no
+// row is left; filter rows left with only blank cells are removed.
 function withFilterRows(lines, t, colIndex, hide, show) {
 	throw FILTER_PENDING("P3");
 }
