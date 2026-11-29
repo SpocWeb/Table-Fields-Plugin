@@ -228,6 +228,29 @@ function scaleOf(text) {
 	return Number.isFinite(n) ? n : null;
 }
 
+/* ------------------------------ sticky panes ------------------------------ */
+// Plan table-sticky-rows-columns (AI root skills/ByteSafeEdit/plans), spec test/sticky-panes.test.js.
+
+function freezeOffsets(colWidths, rowHeights, freeze) {
+	throw new Error("pending: plan table-sticky-rows-columns P1");
+}
+
+function frozenBodyCount(isConfig, rows) {
+	throw new Error("pending: plan table-sticky-rows-columns P1");
+}
+
+function withFreezeCell(lines, t, col, rows) {
+	throw new Error("pending: plan table-sticky-rows-columns P1");
+}
+
+function linesWithFreeze(lines, t, col, rows, pad) {
+	throw new Error("pending: plan table-sticky-rows-columns P1");
+}
+
+function stickyRules(id, cols, left, top, pinned) {
+	throw new Error("pending: plan table-sticky-rows-columns P2");
+}
+
 /* ------------------------------ column filters ------------------------------ */
 // Plan table-column-filters (AI root skills/ByteSafeEdit/plans). The tests are the spec:
 // test/filter-rows.test.js (P1), test/filter-ranges.test.js (P2), test/filter-popup.test.js (P3).
