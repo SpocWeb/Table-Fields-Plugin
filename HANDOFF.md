@@ -1,8 +1,10 @@
 # Handoff
 
-State 2026-11-29, branch `type-rows`, last code commit 2b1c67a.
-Plan, decisions and verification steps live in the AI root (kept out of this repo so they do not travel upstream; drop this file before a PR):
-`skills/ByteSafeEdit/plans/table-column-filters.md` (status `verifying`) and `DECISIONS.md#table-column-filters` beside it (CF1-CF29).
+State 2026-11-29, branch `type-rows`, last code commit 9bd73c3.
+Plans, decisions and verification steps live in the AI root (kept out of this repo so they do not travel upstream; drop this file before a PR):
+`skills/ByteSafeEdit/plans/table-column-filters.md` (status `verifying`, run one passed) with `DECISIONS.md#table-column-filters` (CF1-CF29),
+`skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` (status `verifying`) with `DECISIONS.md#table-sticky-rows-columns` (SP1-SP10).
+Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 
 ## Intent (user's words)
 
@@ -14,8 +16,17 @@ Plan, decisions and verification steps live in the AI root (kept out of this rep
 - v3: "instead of '..' use > and reverse the order with the larger leading" (`__s:5>2`, open `__s:>-2`, `__h:-5>`).
 - v4: "instead of Button Clear I'd rather have a Button Invert Selection"; sort buttons Asc and Desc;
   "Use a stable Sort algorithm so i can sort by multiple columns from lowest to highest prio".
+- Sticky panes: "I want sticky rows (at least the Heading) and sticky columns for tables in Live-Preview and Reading View".
 
 ## State
+
+- Sticky panes built and probed: spec 16dac4e, P1 01e8c7c, P2-P6 9bd73c3; `npm test` 218 tests, 0 failed, none pending.
+  Settled: both modes by setting `stickyMode` (pane default, pinned; SP4, SP7), the keyed cell `__f:<rows>` in the last frozen column (SP5),
+  at least one frozen column (SP8), header menu in both views plus a data cell menu in Live Preview (SP9),
+  pinned by `translateY` of the real cells, not a copy (SP10), Obsidian's table editor sticky too (SP6).
+  Not to re-derive: `config.freeze` is non-enumerable (render key unchanged, a freeze change re-styles); the generated rules start with
+  `body table.tf-sticky` to outrank Obsidian's `position: relative` on table editor cells; Reading view tables are re-registered by a `ResizeObserver`
+  because they are post-processed before they are attached.
 
 - Scroll jump on ticking: fixed in 66dbd45 (`adoptableWrap`, `estimatedHeight`); runs one and two passed, run three is the next real use.
 - Column filters built and probed: P1 7a67647, P2 dd30283, P3 bc10c19, P4 e0316d4, P5 d93b4db, P6 9974fc4, b652162 (range fixer only on screen),
@@ -27,21 +38,19 @@ Plan, decisions and verification steps live in the AI root (kept out of this rep
   a sort button sorts at once and closes the popup (CF26); Invert swaps on/off of the lines matching the search, mixed stays (CF27);
   multi-column sort = sort one column after the other, lowest priority first, stable (CF28).
 - The plan body still describes Clear in P4; the change is recorded in CF26-CF29 only, so the plan needs no new listening.
-- Test note `<obsidian-root>/TestVault/Table-Fields-Samples.md` (TestVault is a local git repo without remote, last commit b30d350):
-  section 6 is a 400-row table, section 7 "Filters" expects 4 of 8 rows and holds a reversed `__h:2>5` that must turn into `__h:5>2` in Live Preview.
+- Test note `<obsidian-root>/TestVault/Table-Fields-Samples.md` (TestVault is a local git repo without remote, last commit fd7090a):
+  section 6 is a 400-row table, section 7 "Filters" expects 4 of 8 rows and holds a reversed `__h:2>5` that must turn into `__h:5>2` in Live Preview,
+  section 8 "Frozen panes" is a 15-column table with `__f:2` in Name.
   The plugin folder is linked into that vault as a junction; reload it with `app.plugins.disablePlugin("table-fields")` / `enablePlugin`.
 - Machine checks of the UI: CDP probe helper and examples in the AI root, `skills/ByteSafeEdit/plans/probes/` (ReadMe there).
 
 ## Next
 
-1. (100%) The user's run one in TestVault: plan "Verification" steps 1-6, section 7 of the sample note,
-   Invert in a popup, and a two-column sort (Hours, then Owner) in Live Preview and Reading view.
+1. (100%) The user's run one of the sticky panes in TestVault: plan table-sticky-rows-columns "Verification" steps 1-6,
+   sample sections 6 and 8, Live Preview, Reading view and Obsidian's table editor, in both sticky modes (Settings, Options tab).
    Every reported error is the user's call (Fix / Ignore now / Ignore forever); a fix restarts at run one.
-2. (50%) Open observation for the user to judge during run one: Due (modes in March and October) gets ranges on day starts
+2. (50%) Filters runs two and three: the next two real uses, recorded in the filter plan with date and result; then consolidate the plan (plan-handover-detail "After implementation").
+3. (25%) Open observation of the filters, not raised in their run one: Due (modes in March and October) gets ranges on day starts
    inside its modes (2026-03-13, 2026-03-20) and month starts elsewhere; plan step 4 expects month starts.
    If the user wants month starts: force the month level in `cutLevels` for date columns spanning more than about two months.
-3. (25%) Runs two and three: the next two real uses, recorded in the plan with date and result; then consolidate the plan (plan-handover-detail "After implementation").
-4. (25%) After the filters passed run one: sticky rows and columns (Excel-like frozen panes, Live Preview and Reading view),
-   plan `skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` in the AI root (status parked; decisions SP1, SP2).
-   It starts with three open decisions (SP-A to SP-C) and a CDP probe (P0); the Live Preview wrapper's `overflow-x: auto`
-   is why a plain CSS sticky header does not work today.
+4. (25%) Sticky panes runs two and three after its run one, recorded in its plan.
