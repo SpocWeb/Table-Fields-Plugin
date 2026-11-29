@@ -11,7 +11,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const { loadPlugin } = require("./load-plugin");
 
-const P2 = { skip: "pending: plan table-column-filters P2" };
+const P2 = {};
 
 const ctx = loadPlugin();
 const { findRangeCuts, filterLines } = ctx;

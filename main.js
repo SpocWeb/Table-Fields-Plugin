@@ -424,7 +424,338 @@ function fixedFilterRows(lines, t) {
 // a multi-modal distribution (cuts in the valleys), crowded ranges split into equal-count parts,
 // every cut rounded to a readable value of its kind. Range tokens: `c1>`, `c2>c1`, ..., `>cN`.
 function findRangeCuts(values, kind, opts = { minRanges: 3, maxRanges: 25 }) {
-	throw FILTER_PENDING("P2");
+	const minRanges = opts.minRanges || 3;
+	const maxRanges = opts.maxRanges || 25;
+	const v = values.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+	const n = v.length;
+	if (n < 2 || v[0] === v[n - 1]) {
+		return [];
+	}
+	const min = v[0];
+	const max = v[n - 1];
+	const target = Math.min(maxRanges, Math.max(minRanges, Math.ceil(Math.log2(n)) + 1));
+	// 1-2: the modes of a kernel density estimate, one cut in the valley between neighbouring modes.
+	const modeCuts = densityValleys(v);
+	// 3: ranges per mode segment in proportion to its count, crowded segments split at quantiles.
+	const bounds = [min].concat(modeCuts, [Infinity]);
+	const segments = [];
+	for (let s = 0; s + 1 < bounds.length; s++) {
+		const seg = v.filter((x) => x >= bounds[s] && x < bounds[s + 1]);
+		if (seg.length > 0) {
+			segments.push(seg);
+		}
+	}
+	const alloc = allocateRanges(segments.map((seg) => seg.length), target);
+	let cuts = modeCuts.slice();
+	segments.forEach((seg, s) => {
+		for (let j = 1; j < alloc[s]; j++) {
+			const at = distinctBoundary(seg, Math.round((j * seg.length) / alloc[s]));
+			if (at > 0) {
+				cuts.push((seg[at - 1] + seg[at]) / 2);
+			}
+		}
+	});
+	cuts = Array.from(new Set(cuts)).sort((a, b) => a - b);
+	// 4: each cut rounded to the most readable value within a quarter of the distance to its
+	// neighbours that still leaves a value on each side before them (so no range runs empty).
+	const spacing = (max - min) / target;
+	const levels = cutLevels(kind, spacing);
+	const hasValue = (a, b) => lowerIndex(v, a) < lowerIndex(v, b);
+	cuts = cuts.map((c, i) => {
+		const prev = i > 0 ? cuts[i - 1] : min;
+		const next = i + 1 < cuts.length ? cuts[i + 1] : max;
+		const lo = c - (c - prev) / 4;
+		const hi = c + (next - c) / 4;
+		const prevCut = i > 0 ? cuts[i - 1] : -Infinity;
+		const nextCut = i + 1 < cuts.length ? cuts[i + 1] : Infinity;
+		const ok = (x) => x >= lo && x <= hi && hasValue(prevCut, x) && hasValue(x, nextCut);
+		return readableCut(c, ok, kind, levels, true);
+	});
+	// 5: no duplicate cut, no empty range; below minRanges the largest range is split at its median.
+	cuts = withoutEmptyRanges(v, Array.from(new Set(cuts)).sort((a, b) => a - b));
+	while (cuts.length + 1 < minRanges) {
+		const split = splitLargestRange(v, cuts, kind);
+		if (split === null) {
+			break;
+		}
+		cuts = withoutEmptyRanges(v, Array.from(new Set(cuts.concat([split]))).sort((a, b) => a - b));
+	}
+	return cuts;
+}
+
+// The cut values between the modes of sorted values: a Gaussian kernel density on 512 grid points
+// over [min, max] (Silverman bandwidth, range/20 when that is 0); a mode is a local maximum with a
+// prominence of at least 10 % of the highest peak; one cut at the lowest grid point between two modes.
+function densityValleys(v) {
+	const n = v.length;
+	const min = v[0];
+	const max = v[n - 1];
+	const mean = v.reduce((s, x) => s + x, 0) / n;
+	const sd = Math.sqrt(v.reduce((s, x) => s + (x - mean) * (x - mean), 0) / Math.max(1, n - 1));
+	const quantile = (q) => v[Math.min(n - 1, Math.floor(q * (n - 1)))];
+	const iqr = quantile(0.75) - quantile(0.25);
+	const spread = iqr > 0 ? Math.min(sd, iqr / 1.34) : sd;
+	let h = 0.9 * spread * Math.pow(n, -0.2);
+	if (!(h > 0)) {
+		h = (max - min) / 20;
+	}
+	const G = 512;
+	const grid = [];
+	const d = [];
+	for (let g = 0; g < G; g++) {
+		const x = min + ((max - min) * g) / (G - 1);
+		let sum = 0;
+		// Values further than 6 bandwidths away add nothing visible; v is sorted, so skip to them.
+		for (let k = lowerIndex(v, x - 6 * h); k < n && v[k] <= x + 6 * h; k++) {
+			const z = (x - v[k]) / h;
+			sum += Math.exp(-0.5 * z * z);
+		}
+		grid.push(x);
+		d.push(sum);
+	}
+	const peaks = [];
+	for (let g = 0; g < G; g++) {
+		const left = g === 0 ? -Infinity : d[g - 1];
+		const right = g === G - 1 ? -Infinity : d[g + 1];
+		if (d[g] > left && d[g] >= right) {
+			peaks.push(g);
+		}
+	}
+	const highest = Math.max(...peaks.map((p) => d[p]));
+	const prominent = peaks.filter((p) => {
+		let leftMin = d[p];
+		for (let g = p - 1; g >= 0 && d[g] <= d[p]; g--) {
+			leftMin = Math.min(leftMin, d[g]);
+		}
+		let rightMin = d[p];
+		for (let g = p + 1; g < G && d[g] <= d[p]; g++) {
+			rightMin = Math.min(rightMin, d[g]);
+		}
+		return d[p] - Math.max(leftMin, rightMin) >= 0.1 * highest || d[p] === highest;
+	});
+	const cuts = [];
+	for (let i = 0; i + 1 < prominent.length; i++) {
+		let low = prominent[i] + 1;
+		for (let g = low; g < prominent[i + 1]; g++) {
+			if (d[g] < d[low]) {
+				low = g;
+			}
+		}
+		cuts.push(grid[low]);
+	}
+	return cuts;
+}
+
+// The first index of sorted values whose value is at least x.
+function lowerIndex(v, x) {
+	let lo = 0;
+	let hi = v.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >> 1;
+		if (v[mid] < x) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	return lo;
+}
+
+// Ranges per segment: in proportion to the counts, at least one each, `target` in all (more only
+// when there are more segments).
+function allocateRanges(counts, target) {
+	const total = counts.reduce((s, c) => s + c, 0);
+	const ideal = counts.map((c) => (target * c) / total);
+	const alloc = ideal.map((x) => Math.max(1, Math.floor(x)));
+	let sum = alloc.reduce((s, a) => s + a, 0);
+	while (sum < target) {
+		let best = 0;
+		for (let i = 1; i < alloc.length; i++) {
+			if (ideal[i] - alloc[i] > ideal[best] - alloc[best]) {
+				best = i;
+			}
+		}
+		alloc[best]++;
+		sum++;
+	}
+	while (sum > target) {
+		let best = -1;
+		for (let i = 0; i < alloc.length; i++) {
+			if (alloc[i] > 1 && (best < 0 || ideal[i] - alloc[i] < ideal[best] - alloc[best])) {
+				best = i;
+			}
+		}
+		if (best < 0) {
+			break;
+		}
+		alloc[best]--;
+		sum--;
+	}
+	return alloc;
+}
+
+// The index i (1..length-1) closest to `at` where sorted values change (v[i - 1] < v[i]), or 0 when
+// all values are equal.
+function distinctBoundary(v, at) {
+	let best = 0;
+	for (let i = 1; i < v.length; i++) {
+		if (v[i - 1] < v[i] && (best === 0 || Math.abs(i - at) < Math.abs(best - at))) {
+			best = i;
+		}
+	}
+	return best;
+}
+
+// Readable steps of a kind, coarsest first: date and timespan units (dates: year, quarter, month,
+// day starts, then hours and minutes; timespans: day, hour, 30/15/5/1 minutes, then seconds), each
+// with `forced` set for the finest unit not above the cut spacing: a cut is rounded at least to it
+// even outside its window (dates over a year fall on month starts). Numbers have no fixed units.
+function cutLevels(kind, spacing) {
+	const day = kind === "date" ? 86400000 : 86400;
+	const units = kind === "date"
+		? [["year", 365.25 * day], ["quarter", 91.3 * day], ["month", 30.4 * day], ["day", day], ["hour", 3600000], ["minute", 60000]]
+		: kind === "timespan"
+			? [[86400, 86400], [3600, 3600], [1800, 1800], [900, 900], [300, 300], [60, 60], [1, 1]]
+			: [];
+	let forced = units.length - 1;
+	for (let i = 0; i < units.length; i++) {
+		if (units[i][1] <= spacing) {
+			forced = i;
+			break;
+		}
+	}
+	return units.map(([unit], i) => ({ unit, forced: i === forced }));
+}
+
+// The values of `level` just below and above x (equal when x is one): numbers a power of ten,
+// dates a calendar unit (UTC), timespans a number of seconds.
+function levelNeighbours(x, kind, level) {
+	if (kind === "number") {
+		const e = level;
+		const scaled = e >= 0 ? x / Math.pow(10, e) : x * Math.pow(10, -e);
+		const at = (k) => (e >= 0 ? k * Math.pow(10, e) : k / Math.pow(10, -e));
+		return [at(Math.floor(scaled)), at(Math.ceil(scaled))];
+	}
+	if (kind === "timespan") {
+		return [Math.floor(x / level) * level, Math.ceil(x / level) * level];
+	}
+	const d = new Date(x);
+	const y = d.getUTCFullYear();
+	const m = d.getUTCMonth();
+	let floor;
+	let next;
+	if (level === "year") {
+		floor = Date.UTC(y, 0, 1);
+		next = Date.UTC(y + 1, 0, 1);
+	} else if (level === "quarter") {
+		floor = Date.UTC(y, m - (m % 3), 1);
+		next = Date.UTC(y, m - (m % 3) + 3, 1);
+	} else if (level === "month") {
+		floor = Date.UTC(y, m, 1);
+		next = Date.UTC(y, m + 1, 1);
+	} else {
+		const step = level === "day" ? 86400000 : level === "hour" ? 3600000 : 60000;
+		floor = Math.floor(x / step) * step;
+		next = floor + step;
+	}
+	return floor === x ? [x, x] : [floor, next];
+}
+
+// The most readable value near cut c that `ok` accepts: the coarsest level with a value accepted,
+// the one closest to c. Numbers try powers of ten from above the window down until one fits (fewest
+// significant digits). When none fits, the closest value of the forced level (with useForced),
+// else c itself.
+function readableCut(c, ok, kind, levels, useForced) {
+	const pick = (pair) => {
+		const fits = pair.filter(ok);
+		if (fits.length === 0) {
+			return null;
+		}
+		return fits.reduce((a, b) => (Math.abs(b - c) < Math.abs(a - c) ? b : a));
+	};
+	if (kind === "number") {
+		const top = Math.floor(Math.log10(Math.max(Math.abs(c), 1e-12))) + 1;
+		for (let e = top; e >= top - 15; e--) {
+			const got = pick(levelNeighbours(c, kind, e));
+			if (got !== null) {
+				return got;
+			}
+		}
+		return c;
+	}
+	for (const level of levels) {
+		const pair = levelNeighbours(c, kind, level.unit);
+		const got = pick(pair);
+		if (got !== null) {
+			return got;
+		}
+		if (level.forced && useForced) {
+			return Math.abs(pair[0] - c) <= Math.abs(pair[1] - c) ? pair[0] : pair[1];
+		}
+	}
+	return c;
+}
+
+// Values per range for ascending cuts: ranges [cut_i, cut_i+1), open at both ends.
+function rangeCounts(v, cuts) {
+	const counts = new Array(cuts.length + 1).fill(0);
+	for (const x of v) {
+		let k = 0;
+		while (k < cuts.length && x >= cuts[k]) {
+			k++;
+		}
+		counts[k]++;
+	}
+	return counts;
+}
+
+// The ascending cuts without those that leave a range empty.
+function withoutEmptyRanges(v, cuts) {
+	let out = cuts.slice();
+	for (;;) {
+		const counts = rangeCounts(v, out);
+		const empty = counts.findIndex((c) => c === 0);
+		if (empty < 0 || out.length === 0) {
+			return out;
+		}
+		out.splice(empty > 0 ? empty - 1 : 0, 1);
+	}
+}
+
+// A readable cut that splits the range with the most values at its median, both parts non-empty;
+// null when no range has two distinct values.
+function splitLargestRange(v, cuts, kind) {
+	const bounds = [-Infinity].concat(cuts, [Infinity]);
+	const ranges = [];
+	for (let k = 0; k + 1 < bounds.length; k++) {
+		ranges.push(v.filter((x) => x >= bounds[k] && x < bounds[k + 1]));
+	}
+	ranges.sort((a, b) => b.length - a.length);
+	for (const seg of ranges) {
+		const at = distinctBoundary(seg, Math.floor(seg.length / 2));
+		if (at > 0) {
+			const a = seg[at - 1];
+			const b = seg[at];
+			return readableCut((a + b) / 2, (x) => x > a && x <= b, kind, cutLevels(kind, Infinity), false);
+		}
+	}
+	return null;
+}
+
+// A cut value as token text: numbers plain with `.`, dates `yyyy-MM-dd` (`_HH:mm` when not
+// midnight, UTC), timespans `h:mm:ss`.
+function cutText(x, kind) {
+	if (kind === "date") {
+		const iso = new Date(x).toISOString();
+		const time = iso.slice(11, 16);
+		return iso.slice(0, 10) + (time === "00:00" ? "" : "_" + time);
+	}
+	if (kind === "timespan") {
+		const s = Math.round(x);
+		const p = (k) => String(k).padStart(2, "0");
+		return Math.floor(s / 3600) + ":" + p(Math.floor((s % 3600) / 60)) + ":" + p(s % 60);
+	}
+	return String(x);
 }
 
 // The lines of a column's filter popup for its data values: [{ label, token, count }]. One line per
@@ -432,7 +763,65 @@ function findRangeCuts(values, kind, opts = { minRanges: 3, maxRanges: 25 }) {
 // maxValues distinct values: then one line per range of findRangeCuts. Blank cells last, as
 // { label: "(blank)", token: "-" }.
 function filterLines(values, col, maxValues) {
-	throw FILTER_PENDING("P2");
+	const counts = new Map();
+	let blanks = 0;
+	for (const raw of values) {
+		const value = (raw || "").trim();
+		if (isBlankConfigCell(value)) {
+			blanks++;
+		} else {
+			counts.set(value, (counts.get(value) || 0) + 1);
+		}
+	}
+	const kind = columnKind(col, values);
+	let lines = null;
+	if (kind && counts.size > maxValues) {
+		lines = rangeLines(counts, kind);
+	}
+	if (lines === null) {
+		const distinct = Array.from(counts.keys());
+		const sortCol = kind === "number" && col && col.type === "text" ? { type: "float" } : col;
+		distinct.sort((a, b) => compareCellValues(a, b, sortCol));
+		lines = distinct.map((value) => ({ label: value, token: value, count: counts.get(value) }));
+	}
+	if (blanks > 0) {
+		lines.push({ label: "(blank)", token: NO_OPTION, count: blanks });
+	}
+	return lines;
+}
+
+// The range lines of a range column's distinct values (Map text -> count): `c1>` (< c1), `c2>c1`
+// (c1 – c2), ..., `>cN` (≥ cN), empty ranges dropped; values that are not of the kind get a line
+// each after them. Null when findRangeCuts gives no cut.
+function rangeLines(counts, kind) {
+	const parsed = [];
+	const others = [];
+	for (const [text, count] of counts) {
+		const x = kindValue(text, kind);
+		if (x === null) {
+			others.push({ label: text, token: text, count });
+		} else {
+			for (let k = 0; k < count; k++) {
+				parsed.push(x);
+			}
+		}
+	}
+	const cuts = findRangeCuts(parsed, kind);
+	if (cuts.length === 0) {
+		return null;
+	}
+	const texts = cuts.map((c) => cutText(c, kind));
+	const rangeCount = rangeCounts(parsed, cuts);
+	const lines = [];
+	for (let k = 0; k <= cuts.length; k++) {
+		const lower = k > 0 ? texts[k - 1] : "";
+		const upper = k < cuts.length ? texts[k] : "";
+		const label = lower === "" ? "< " + upper : upper === "" ? "≥ " + lower : lower + " – " + upper;
+		if (rangeCount[k] > 0) {
+			lines.push({ label, token: upper + ">" + lower, count: rangeCount[k] });
+		}
+	}
+	return lines.concat(others);
 }
 
 // The tick of a popup line under the column's current filter: "on" when all its values are shown,
