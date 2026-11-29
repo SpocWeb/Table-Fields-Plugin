@@ -237,7 +237,6 @@ function scaleOf(text) {
 // `upper>` (x < upper) and `>lower` (x >= lower) are open, a range with the smaller bound first is
 // read as the same range (and rewritten by fixedFilterRows). A value is visible when it matches __s,
 // or when the column has __h tokens and it matches none, or when the column has neither.
-const FILTER_PENDING = (part) => new Error("pending: plan table-column-filters " + part);
 
 // The range kind of a column: "number" (int, float, currency, percentage, or an untyped column
 // whose non-blank data values are all numbers), "date", "timespan", or null (no ranges).
@@ -827,7 +826,20 @@ function rangeLines(counts, kind) {
 // The tick of a popup line under the column's current filter: "on" when all its values are shown,
 // "off" when none, "mixed" otherwise.
 function lineState(line, values, col) {
-	throw FILTER_PENDING("P3");
+	const kind = columnKind(col, values);
+	let shown = 0;
+	let hidden = 0;
+	for (const v of values) {
+		if (!tokenMatches(line.token, v, kind)) {
+			continue;
+		}
+		if (cellVisible(v, col, kind)) {
+			shown++;
+		} else {
+			hidden++;
+		}
+	}
+	return hidden === 0 ? "on" : shown === 0 ? "off" : "mixed";
 }
 
 // The column's new { hide, show } tokens after OK in the popup: states[i] ("on", "off", "mixed")
@@ -835,7 +847,39 @@ function lineState(line, values, col) {
 // line hidden, and a "mixed" line keeps its values' visibility; __s tokens are kept unless they
 // match a value that must be hidden.
 function filterAfterOk(lines, states, values, col) {
-	throw FILTER_PENDING("P3");
+	const kind = columnKind(col, values);
+	const hide = [];
+	const mustHide = [];
+	const mustShow = [];
+	const add = (list, token) => {
+		if (!list.includes(token)) {
+			list.push(token);
+		}
+	};
+	lines.forEach((line, i) => {
+		const state = states[i];
+		if (state === "off") {
+			add(hide, line.token);
+		}
+		for (const raw of values) {
+			if (!tokenMatches(line.token, raw, kind)) {
+				continue;
+			}
+			const v = (raw || "").trim();
+			const visible = state === "on" ? true : state === "off" ? false : cellVisible(v, col, kind);
+			if (!visible && state === "mixed") {
+				add(hide, isBlankConfigCell(v) ? NO_OPTION : v);
+			}
+			(visible ? mustShow : mustHide).push(v);
+		}
+	});
+	let show = ((col && col.show) || []).filter((tok) => !mustHide.some((v) => tokenMatches(tok, v, kind)));
+	// Show tokens alone hide every other value: without hide tokens they stay only when they show all
+	// values that must be shown.
+	if (hide.length === 0 && show.length > 0 && !mustShow.every((v) => show.some((tok) => tokenMatches(tok, v, kind)))) {
+		show = [];
+	}
+	return { hide, show };
 }
 
 // The document lines with column colIndex of table t set to the hide and show tokens: the column's
@@ -844,7 +888,56 @@ function filterAfterOk(lines, states, values, col) {
 // new filter row is added after the last config row (after the --- row when there is none) when no
 // row is left; filter rows left with only blank cells are removed.
 function withFilterRows(lines, t, colIndex, hide, show) {
-	throw FILTER_PENDING("P3");
+	const width = splitRowCells(lines[t.headerLine]).length;
+	const configLines = new Set(t.configLines || []);
+	const rows = [];
+	for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
+		const config = configLines.has(ln);
+		const cells = splitRowCells(lines[ln]);
+		const filter = config && cells.every((c) => isBlankConfigCell(c) || isFilterCell(c));
+		rows.push({ text: lines[ln], cells, config, filter, changed: false });
+	}
+	const blankAt = (row) => isBlankConfigCell(row.cells[colIndex] || "");
+	for (const row of rows) {
+		if (row.filter && !blankAt(row)) {
+			row.cells[colIndex] = NO_OPTION;
+			row.changed = true;
+		}
+	}
+	let lastConfig = -1;
+	rows.forEach((row, i) => {
+		if (row.config) {
+			lastConfig = i;
+		}
+	});
+	const tokens = hide.map((tok) => "__h:" + escapePipes(tok)).concat(show.map((tok) => "__s:" + escapePipes(tok)));
+	for (const cell of tokens) {
+		let row = rows.find((r) => r.filter && blankAt(r));
+		if (!row) {
+			row = { text: "", cells: new Array(width).fill(NO_OPTION), config: true, filter: true, changed: true };
+			lastConfig++;
+			rows.splice(lastConfig, 0, row);
+		}
+		while (row.cells.length <= colIndex) {
+			row.cells.push(NO_OPTION);
+		}
+		row.cells[colIndex] = cell;
+		row.changed = true;
+	}
+	const body = rows
+		.filter((row) => !(row.filter && row.cells.every((c) => isBlankConfigCell(c))))
+		.map((row) => (row.changed ? "| " + row.cells.join(" | ") + " |" : row.text));
+	return lines.slice(0, t.headerLine + 2).concat(body, lines.slice(t.lastRowLine + 1));
+}
+
+// Whether a config row cell (as written, with its mark) is a filter cell: `__h:`, `__s:`,
+// `__hide:` or `__show:`.
+function isFilterCell(c) {
+	if (!c.startsWith(CONFIG_MARK)) {
+		return false;
+	}
+	const m = KEYED_CELL_RE.exec(c.slice(CONFIG_MARK.length).trim());
+	return m !== null && filterKeyOf(m[1]) !== null;
 }
 
 // Config encoded inside the table itself in rows of only "__"-prefixed and blank cells:

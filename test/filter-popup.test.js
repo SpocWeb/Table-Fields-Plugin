@@ -10,7 +10,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const { loadPlugin } = require("./load-plugin");
 
-const P3 = { skip: "pending: plan table-column-filters P3" };
+const P3 = {};
 
 const ctx = loadPlugin();
 const { lineState, filterAfterOk, withFilterRows, findSmartTables, cellVisible } = ctx;
