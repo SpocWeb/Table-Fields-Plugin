@@ -179,7 +179,12 @@ table.tf-lp-table.tf-sticky thead th {
 	position: sticky;
 }
 
-/* A table with frozen columns does not wrap, so it gets wider than its pane and scrolls sideways (SP11) */
+/* A table with frozen columns does not wrap, so it gets wider than its pane and scrolls sideways (SP11).
+   Reading view cells take white-space from Obsidian's --table-white-space with a longer selector. */
+table.tf-nowrap {
+	--table-white-space: nowrap;
+}
+
 table.tf-nowrap th,
 table.tf-nowrap td,
 table.tf-nowrap td > p,
