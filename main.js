@@ -33,14 +33,16 @@
  *   -->
  */
 
-const { Plugin, Notice, MarkdownView, Menu, PluginSettingTab, Setting, MarkdownRenderer, Component, Keymap, editorInfoField, editorLivePreviewField } = require("obsidian");
+const { Plugin, Notice, MarkdownView, Menu, PluginSettingTab, Setting, MarkdownRenderer, Component, Keymap, editorInfoField, editorLivePreviewField, setIcon } = require("obsidian");
 const { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } = require("@codemirror/state");
 
 /* ------------------------------ settings ------------------------------ */
 
 // tabPadding: when the plugin writes a table, every cell is written as one space, the text and
 // one tab before its closing pipe (header and --- row included), instead of space padding.
-const DEFAULT_SETTINGS = { tabPadding: false };
+// filterMaxValues: above this many distinct values a number, date or timespan column's filter
+// popup shows ranges instead of single values.
+const DEFAULT_SETTINGS = { tabPadding: false, filterMaxValues: 25 };
 
 // The settings the editor extensions read; the plugin copies its loaded settings in here.
 const activeSettings = Object.assign({}, DEFAULT_SETTINGS);
@@ -365,12 +367,18 @@ function columnKinds(lines, t) {
 	return t.config.cols.map((col, i) => columnKind(col, columnValues(lines, t, i)));
 }
 
+// Whether a column has filter tokens.
+function isFiltered(col) {
+	return !!col && ((col.hide && col.hide.length > 0) || (col.show && col.show.length > 0));
+}
+
 // For the smart table t (findSmartTables entry) in lines: one boolean per data row (config rows
-// skipped, source order), true when every column shows the row's value.
-function visibleDataRows(lines, t) {
+// skipped, source order), true when every column shows the row's value. The filter of column
+// exceptCol is left out (the popup of a column lists the rows the other columns show, CF9).
+function visibleDataRows(lines, t, exceptCol = -1) {
 	const filtered = [];
 	t.config.cols.forEach((col, i) => {
-		if ((col.hide && col.hide.length) || (col.show && col.show.length)) {
+		if (i !== exceptCol && isFiltered(col)) {
 			filtered.push({ col, i, kind: columnKind(col, columnValues(lines, t, i)) });
 		}
 	});
@@ -1429,7 +1437,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		// that replaces the table's source lines with our own interactive table widget.
 		// Highest precedence: Obsidian's own table widget replaces the same lines, and for
 		// replace decorations on the same range the higher-precedence source wins.
-		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin]);
+		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin, filterRangeFixPlugin]);
 
 		this.addCommand({
 			id: "mark-as-table-fields",
@@ -1699,6 +1707,209 @@ function decorateHeaderCells(table, config) {
 			th.appendChild(span);
 		}
 	});
+}
+
+/* ------------------------------ column filter UI ------------------------------ */
+// The funnel in each header cell, the popup it opens, and the count line under a filtered table.
+// Shared by the Live Preview widget (P4) and Reading view (P5); only how OK writes differs.
+
+// Adds the funnel button to a header cell (once) and marks it active while the column is filtered.
+// A click calls onOpen(funnel); a mousedown on it never starts the widget's click-to-edit.
+function addFunnel(th, col, onOpen) {
+	let funnel = th.querySelector(".tf-funnel");
+	if (!funnel) {
+		funnel = th.ownerDocument.createElement("span");
+		funnel.className = "tf-funnel";
+		funnel.setAttribute("aria-label", "Filter");
+		try {
+			setIcon(funnel, "filter");
+		} catch (e) {
+			funnel.textContent = "▾";
+		}
+		funnel.addEventListener("mousedown", (evt) => {
+			evt.preventDefault();
+			evt.stopPropagation();
+		});
+		funnel.addEventListener("click", (evt) => {
+			evt.preventDefault();
+			evt.stopPropagation();
+			onOpen(funnel);
+		});
+		th.appendChild(funnel);
+	}
+	funnel.classList.toggle("tf-funnel-active", isFiltered(col));
+	return funnel;
+}
+
+// The count line `n of m rows` after `table` inside `host` while rows are hidden; removed otherwise.
+function showFilterCount(host, table, visible) {
+	let line = host.querySelector(":scope > .tf-filter-count");
+	const total = visible ? visible.length : 0;
+	const shown = visible ? visible.filter(Boolean).length : 0;
+	if (!visible || shown === total) {
+		if (line) {
+			line.remove();
+		}
+		return;
+	}
+	if (!line) {
+		line = host.ownerDocument.createElement("div");
+		line.className = "tf-filter-count";
+		table.after(line);
+	}
+	line.textContent = shown + " of " + total + " rows";
+}
+
+// The popup open now ({ close }), so a second funnel click closes it first.
+let openFilter = null;
+
+// Opens the filter popup of column colIndex of table t (in the document lines `lines`) below the
+// funnel `anchor`: search box, (Select all) for the lines matching the search, one line per
+// filterLines entry with its tick (on, off, mixed) and count, OK, Cancel and Clear. Lines come from
+// the rows the other columns' filters show (CF9). OK calls apply({ hide, show }) with
+// filterAfterOk's tokens, Clear with none; Escape or a click outside closes it like Cancel.
+function openFilterPopup(anchor, lines, t, colIndex, apply) {
+	if (openFilter) {
+		openFilter.close();
+	}
+	const doc = anchor.ownerDocument;
+	const win = doc.defaultView;
+	const col = t.config.cols[colIndex];
+	const allValues = columnValues(lines, t, colIndex);
+	const shownByOthers = visibleDataRows(lines, t, colIndex);
+	const values = allValues.filter((_, k) => shownByOthers[k]);
+	const popupLines = filterLines(values, col, activeSettings.filterMaxValues || DEFAULT_SETTINGS.filterMaxValues);
+	const states = popupLines.map((line) => lineState(line, values, col));
+
+	const popup = doc.createElement("div");
+	popup.className = "tf-filter-popup";
+	const search = popup.appendChild(doc.createElement("input"));
+	search.type = "search";
+	search.placeholder = "Search";
+	search.className = "tf-filter-search";
+	const list = popup.appendChild(doc.createElement("div"));
+	list.className = "tf-filter-list";
+	const lineEl = (text, count) => {
+		const label = list.appendChild(doc.createElement("label"));
+		label.className = "tf-filter-line";
+		const box = label.appendChild(doc.createElement("input"));
+		box.type = "checkbox";
+		const name = label.appendChild(doc.createElement("span"));
+		name.className = "tf-filter-label";
+		name.textContent = text;
+		if (count !== null) {
+			const n = label.appendChild(doc.createElement("span"));
+			n.className = "tf-filter-n";
+			n.textContent = String(count);
+		}
+		return { label, box };
+	};
+	const all = lineEl("(Select all)", null);
+	all.label.classList.add("tf-filter-all");
+	const rows = popupLines.map((line) => lineEl(line.label, line.count));
+	const matching = () => {
+		const q = search.value.trim().toLowerCase();
+		return popupLines.map((line) => q === "" || line.label.toLowerCase().includes(q));
+	};
+	const paint = () => {
+		const match = matching();
+		rows.forEach((r, i) => {
+			r.label.style.display = match[i] ? "" : "none";
+			r.box.checked = states[i] === "on";
+			r.box.indeterminate = states[i] === "mixed";
+		});
+		const shown = states.filter((s, i) => match[i]);
+		all.box.checked = shown.length > 0 && shown.every((s) => s === "on");
+		all.box.indeterminate = !all.box.checked && shown.some((s) => s !== "off");
+	};
+	rows.forEach((r, i) => {
+		r.box.addEventListener("change", () => {
+			states[i] = r.box.checked ? "on" : "off";
+			paint();
+		});
+	});
+	all.box.addEventListener("change", () => {
+		const match = matching();
+		states.forEach((s, i) => {
+			if (match[i]) {
+				states[i] = all.box.checked ? "on" : "off";
+			}
+		});
+		paint();
+	});
+	search.addEventListener("input", paint);
+
+	const bar = popup.appendChild(doc.createElement("div"));
+	bar.className = "tf-filter-buttons";
+	const button = (text, cta, onClick) => {
+		const b = bar.appendChild(doc.createElement("button"));
+		b.textContent = text;
+		if (cta) {
+			b.className = "mod-cta";
+		}
+		b.addEventListener("click", (evt) => {
+			evt.preventDefault();
+			onClick();
+		});
+		return b;
+	};
+	const close = () => {
+		doc.removeEventListener("mousedown", onOutside, true);
+		doc.removeEventListener("keydown", onKey, true);
+		popup.remove();
+		if (openFilter && openFilter.popup === popup) {
+			openFilter = null;
+		}
+	};
+	const onOutside = (evt) => {
+		if (!popup.contains(evt.target) && evt.target !== anchor && !anchor.contains(evt.target)) {
+			close();
+		}
+	};
+	const onKey = (evt) => {
+		if (evt.key === "Escape") {
+			evt.preventDefault();
+			evt.stopPropagation();
+			close();
+		} else if (evt.key === "Enter" && popup.contains(evt.target)) {
+			evt.preventDefault();
+			ok();
+		}
+	};
+	const ok = () => {
+		const result = filterAfterOk(popupLines, states, allValues, col);
+		close();
+		apply(result);
+	};
+	button("OK", true, ok);
+	button("Cancel", false, close);
+	button("Clear", false, () => {
+		close();
+		apply({ hide: [], show: [] });
+	});
+	paint();
+
+	doc.body.appendChild(popup);
+	const box = (anchor.closest("th") || anchor).getBoundingClientRect();
+	const width = popup.offsetWidth;
+	popup.style.left = Math.max(4, Math.min(box.left, win.innerWidth - width - 4)) + "px";
+	popup.style.top = box.bottom + 2 + "px";
+	doc.addEventListener("mousedown", onOutside, true);
+	doc.addEventListener("keydown", onKey, true);
+	openFilter = { popup, close };
+	search.focus();
+}
+
+// The document lines with the filter of column colIndex of table t set to { hide, show }, tab padded
+// when that setting is on: { lines, from, to } with from..to the changed table's line range in the
+// new lines (0-based, inclusive), for one replacement of the old range t.headerLine..t.lastRowLine.
+function linesWithFilter(lines, t, colIndex, result, pad) {
+	let next = withFilterRows(lines, t, colIndex, result.hide, result.show);
+	const to = t.lastRowLine + next.length - lines.length;
+	if (pad) {
+		next = tabPadTouchedTables(next, [[t.headerLine, to]]).lines;
+	}
+	return { lines: next, from: t.headerLine, to };
 }
 
 /* ------------------------------ helpers for the command ------------------------------ */
@@ -2222,9 +2433,14 @@ function changedCells(oldRows, newRows, built = oldRows.length) {
 const FIRST_ROWS = 60;
 const SLICE_MS = 8;
 
-// One body row of the widget: data row k (0-based, config rows not counted) of the table.
+// One body row of the widget: data row k (0-based, config rows not counted) of the table, hidden
+// (tf-filtered) when the table's filters hide it.
 function renderWidgetRow(wrap, view, row, k) {
 	const tr = activeDocument.createElement("tr");
+	const visible = wrap.tfWidget.data.visible;
+	if (visible && !visible[k]) {
+		tr.classList.add("tf-filtered");
+	}
 	row.cells.forEach((cell, colIndex) => {
 		const td = activeDocument.createElement("td");
 		td.setAttribute(ROW_ATTR, String(k));
@@ -2252,6 +2468,69 @@ function fillWidgetCell(wrap, view, td, k, colIndex, cell) {
 	} else {
 		renderCellMarkdown(td, unescapePipes((cell.text || "").trim()), md);
 	}
+}
+
+// Shows the filters of the widget the DOM `wrap` shows now: built rows hidden or shown, funnels
+// active or not, the count line. Returns whether a row changed visibility.
+function applyWidgetFilters(wrap) {
+	const data = wrap.tfWidget.data;
+	const visible = data.visible;
+	let moved = false;
+	const tbody = wrap.querySelector("tbody");
+	if (tbody) {
+		for (let k = 0; k < tbody.rows.length; k++) {
+			const hide = !!visible && !visible[k];
+			if (tbody.rows[k].classList.contains("tf-filtered") !== hide) {
+				tbody.rows[k].classList.toggle("tf-filtered", hide);
+				moved = true;
+			}
+		}
+	}
+	wrap.querySelectorAll("thead th").forEach((th, i) => {
+		const funnel = th.querySelector(".tf-funnel");
+		if (funnel) {
+			funnel.classList.toggle("tf-funnel-active", isFiltered(data.config.cols[i]));
+		}
+	});
+	const table = wrap.querySelector("table");
+	if (table) {
+		showFilterCount(wrap, table, visible);
+	}
+	return moved;
+}
+
+// The cached table item whose widget the DOM `wrap` shows, looked up in the current state, or null.
+function tableItemOfWrap(view, wrap) {
+	let pos;
+	try {
+		pos = view.posAtDOM(wrap);
+	} catch (e) {
+		return null;
+	}
+	return smartTablesOf(view.state).tables.find((x) => pos >= x.from && pos <= x.to) || null;
+}
+
+// Opens the filter popup of column colIndex of the widget's table; OK replaces the table's lines
+// in one change (userEvent TF_WRITE, so tab padding applies).
+function openLiveFilter(view, wrap, colIndex, anchor) {
+	const item = tableItemOfWrap(view, wrap);
+	if (!item) {
+		return;
+	}
+	openFilterPopup(anchor, smartTablesOf(view.state).text.split("\n"), item.t, colIndex, (result) => {
+		const now = tableItemOfWrap(view, wrap);
+		if (!now) {
+			return;
+		}
+		const doc = view.state.doc;
+		const changed = linesWithFilter(doc.toString().split("\n"), now.t, colIndex, result, false);
+		const insert = changed.lines.slice(changed.from, changed.to + 1).join("\n");
+		const from = doc.line(now.t.headerLine + 1).from;
+		const to = doc.line(now.t.lastRowLine + 1).to;
+		if (insert !== doc.sliceString(from, to)) {
+			view.dispatch({ changes: { from, to, insert }, userEvent: TF_WRITE });
+		}
+	});
 }
 
 // The widget DOMs (`.tf-lp-wrap`) not yet cleaned up, so a rebuilt table can take over its old DOM.
@@ -2336,6 +2615,10 @@ class SmartTableWidget extends WidgetType {
 				fillWidgetCell(dom, view, tr.cells[ch.col], ch.row, ch.col, row.cells[ch.col]);
 			}
 		}
+		// Filters (only where the old or the new widget has any): rows, funnels, count line.
+		if ((this.data.visible || old.data.visible) && applyWidgetFilters(dom)) {
+			view.requestMeasure();
+		}
 		return true;
 	}
 	toDOM(view) {
@@ -2404,6 +2687,7 @@ class SmartTableWidget extends WidgetType {
 				const current = wrap.tfWidget;
 				current.showColumnMenu(view, colIndex, current.data.config.cols[colIndex], evt);
 			});
+			addFunnel(th, col, (funnel) => openLiveFilter(view, wrap, colIndex, funnel));
 			htr.appendChild(th);
 		});
 		thead.appendChild(htr);
@@ -2439,6 +2723,7 @@ class SmartTableWidget extends WidgetType {
 		}
 		table.appendChild(tbody);
 		wrap.appendChild(table);
+		showFilterCount(wrap, table, this.data.visible);
 		return wrap;
 	}
 	// Cleans up a little later, so a new widget of the same table can still take the DOM over
@@ -2582,6 +2867,18 @@ function widgetOf(state, entry, item) {
 		get() {
 			if (!rows) rows = tableRows(doc, t);
 			return rows;
+		},
+	});
+	// One boolean per data row (visibleDataRows), or null while no column is filtered.
+	let visible;
+	Object.defineProperty(data, "visible", {
+		enumerable: true,
+		get() {
+			if (visible === undefined) {
+				if (!entry.lines) entry.lines = entry.text.split("\n");
+				visible = t.config.cols.some(isFiltered) ? visibleDataRows(entry.lines, t) : null;
+			}
+			return visible;
 		},
 	});
 	item.widget = new SmartTableWidget(data);
@@ -2825,6 +3122,52 @@ const tabPadOnLeavePlugin = ViewPlugin.fromClass(
 		destroy() {
 			clearTimeout(this.timer);
 			this.view.dom.ownerDocument.removeEventListener("focusin", this.onFocus);
+		}
+	}
+);
+
+/* --- column filters: reversed ranges are written larger bound first (CF21) --- */
+
+// Whether a table has a filter token with a `>` (a range that might be reversed).
+function hasRangeToken(t) {
+	return t.config.cols.some((c) => (c.hide || []).concat(c.show || []).some((tok) => tok.includes(">")));
+}
+
+// A smart table drawn as a widget (the cursor outside it) whose filter cells hold a range with the
+// smaller bound first gets it rewritten larger first (fixedFilterRows), as its own undo step
+// (userEvent TF_PAD, so it is not padded again and the padding plugin does not count it as an edit).
+const filterRangeFixPlugin = ViewPlugin.fromClass(
+	class {
+		constructor(view) {
+			this.view = view;
+			this.schedule();
+		}
+		update(u) {
+			if (u.docChanged || u.selectionSet) this.schedule();
+		}
+		schedule() {
+			clearTimeout(this.timer);
+			this.timer = setTimeout(() => this.check(), 300);
+		}
+		check() {
+			const state = this.view.state;
+			if (!state.field(editorLivePreviewField, false)) return;
+			const deco = state.field(smartTableField, false);
+			const entry = smartTablesOf(state);
+			const changes = [];
+			for (const item of entry.tables) {
+				if (!hasRangeToken(item.t) || !decorationCovers(deco, item.from)) continue;
+				if (!entry.lines) entry.lines = entry.text.split("\n");
+				const fixed = fixedFilterRows(entry.lines, item.t);
+				for (const ln of fixed.changed) {
+					const line = state.doc.line(ln + 1);
+					changes.push({ from: line.from, to: line.to, insert: fixed.lines[ln] });
+				}
+			}
+			if (changes.length > 0) this.view.dispatch({ changes, userEvent: TF_PAD });
+		}
+		destroy() {
+			clearTimeout(this.timer);
 		}
 	}
 );
@@ -3124,6 +3467,26 @@ class TableFieldsSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				})
 			);
+		new Setting(el)
+			.setName("Filter: values listed before ranges")
+			.setDesc(
+				"The funnel in a column header opens its filter. A number, date or timespan column with " +
+				"more distinct values than this shows 3-25 ranges instead (one per cluster of values, " +
+				"cut at readable values). Text and dropdown columns always list every value. 3-200, default 25."
+			)
+			.addText((text) => {
+				text.inputEl.type = "number";
+				text.inputEl.min = "3";
+				text.inputEl.max = "200";
+				text.setValue(String(this.plugin.settings.filterMaxValues)).onChange(async (value) => {
+					const n = Math.round(Number(value));
+					if (!Number.isFinite(n) || n < 3 || n > 200) {
+						return;
+					}
+					this.plugin.settings.filterMaxValues = n;
+					await this.plugin.saveSettings();
+				});
+			});
 	}
 
 	renderSkill(el) {

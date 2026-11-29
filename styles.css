@@ -145,3 +145,99 @@
 	opacity: 0.7;
 	font-size: 0.85em;
 }
+
+/* Column filters: rows the filters hide, the funnel in each header cell, the count line */
+.tf-table tr.tf-filtered {
+	display: none;
+}
+
+.tf-funnel {
+	display: inline-flex;
+	vertical-align: middle;
+	margin-left: 4px;
+	padding: 1px;
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+	opacity: 0.25;
+	cursor: pointer;
+}
+
+.tf-funnel svg {
+	width: 12px;
+	height: 12px;
+}
+
+.tf-table th:hover .tf-funnel,
+.tf-funnel:hover {
+	opacity: 1;
+}
+
+.tf-funnel.tf-funnel-active {
+	opacity: 1;
+	color: var(--interactive-accent);
+}
+
+.tf-filter-count {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	margin-top: 2px;
+}
+
+.tf-filter-popup {
+	position: fixed;
+	z-index: var(--layer-popover);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 200px;
+	max-width: 360px;
+	padding: 8px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-small);
+}
+
+.tf-filter-list {
+	max-height: 50vh;
+	overflow-y: auto;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	padding: 2px 0;
+	background: var(--background-secondary);
+}
+
+.tf-filter-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 6px;
+	cursor: pointer;
+}
+
+.tf-filter-line:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tf-filter-all {
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tf-filter-label {
+	flex: 1;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.tf-filter-n {
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.tf-filter-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 6px;
+}
