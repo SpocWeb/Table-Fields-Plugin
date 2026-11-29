@@ -442,6 +442,9 @@ function applySticky(table, e) {
 	}
 	table.classList.toggle("tf-sticky", on);
 	table.classList.toggle("tf-pinned", e.pinned);
+	// Frozen columns only stick when the table is wider than its pane; wrapping cells would shrink
+	// it to fit, so a table with a freeze does not wrap (SP11).
+	table.classList.toggle("tf-nowrap", !!e.freeze);
 	if (e.host) {
 		e.host.classList.toggle("tf-pane", on && !e.pinned);
 	}
@@ -500,7 +503,7 @@ function unstickAll() {
 	}
 	stickyDocs.clear();
 	for (const [table, e] of stickyTables) {
-		table.classList.remove("tf-sticky", "tf-pinned");
+		table.classList.remove("tf-sticky", "tf-pinned", "tf-nowrap");
 		table.style.removeProperty("--tf-pin");
 		if (e.host) e.host.classList.remove("tf-pane");
 	}

@@ -179,6 +179,16 @@ table.tf-lp-table.tf-sticky thead th {
 	position: sticky;
 }
 
+/* A table with frozen columns does not wrap, so it gets wider than its pane and scrolls sideways (SP11) */
+table.tf-nowrap th,
+table.tf-nowrap td,
+table.tf-nowrap td > p,
+.markdown-source-view.mod-cm6 .cm-table-widget table.tf-nowrap th,
+.markdown-source-view.mod-cm6 .cm-table-widget table.tf-nowrap td,
+.markdown-source-view.mod-cm6 .cm-table-widget table.tf-nowrap .table-cell-wrapper {
+	white-space: nowrap;
+}
+
 /* Pinned mode: the header moves down while the table passes the top of the note (--tf-pin) */
 table.tf-sticky.tf-pinned thead th {
 	transform: translateY(var(--tf-pin, 0px));
