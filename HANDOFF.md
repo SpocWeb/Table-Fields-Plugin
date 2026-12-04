@@ -46,7 +46,16 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
   Redeploy after a change: `Deploy-TableFields.ps1` in the AI root `skills/ByteSafeEdit/plans/probes/` (keeps each vault's data.json; refuses linked folders).
 - Machine checks of the UI: CDP probe helper and examples in the AI root, `skills/ByteSafeEdit/plans/probes/` (ReadMe there).
 
+- Combo column (`__combo`, 2026-12-04, decisions CB1-CB4 in the AI root `skills/ByteSafeEdit/plans/DECISIONS.md#combo-column`):
+  `comboChoices`, `openComboPopup`, `renderComboCell`, both cell renderers, `.tf-combo*` styles; the filter popup search matches every word.
+  `npm test` 241 passed. Not yet seen in Obsidian: TestVault sample section 9 "Combo" waits for run one.
+- Templates: master copies in `templates/` (IT19); `Deploy-TableFields.ps1` now also copies them (IT17, IT21, IT23).
+  Deployed 2026-12-04 22:43 from `17c1704` into 24 vaults, `D:\_\_AI` included (user's call), 0 not verified, 0 `KEPT`.
+
 ## Next
+
+0. (100%) Run one of the combo column: TestVault section 9 in Live Preview and Reading view (type `ber ma`, Enter, Shift+Enter, Esc, a click);
+   then Insert table in TestVault shows the Combo column.
 
 1. (100%) The user's run one of the sticky panes in TestVault: plan table-sticky-rows-columns "Verification" steps 1-6,
    sample sections 6 and 8, Live Preview, Reading view and Obsidian's table editor, in both sticky modes (Settings, Options tab).
