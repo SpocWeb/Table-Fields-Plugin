@@ -56,13 +56,13 @@ test("int and float columns sort by value", () => {
 
 test("with tab padding a float column is decimal-aligned, an int column right-aligned", () => {
 	assert.deepStrictEqual(plain(tabPadTouchedTables(TABLE, [[3, 3]]).lines), [
-		"| Name\t|   Count|   Value|",
-		"| ---\t| -------| -------|",
-		"| __text\t|   __int| __float|",
-		"| a\t| 1234567|   1.5  |",
-		"| b\t|      12|  12.25 |",
-		"| c\t|     2.5|   0.125|",
-		"| d\t|      -3|   3    |",
+		"|Name\t|  Count|  Value|",
+		"|---\t|    --:|    --:|",
+		"|__text\t|  __int|__float|",
+		"|a\t|1234567|  1.5  |",
+		"|b\t|     12| 12.25 |",
+		"|c\t|    2.5|  0.125|",
+		"|d\t|     -3|  3    |",
 	]);
 });
 

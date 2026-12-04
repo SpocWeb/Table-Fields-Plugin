@@ -38,10 +38,10 @@ const { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } = require(
 
 /* ------------------------------ settings ------------------------------ */
 
-// tabPadding ("Save space using Tabs"): when the plugin writes a table, every text cell is written
-// as one space, the text and one tab before its closing pipe (header and --- row included), and
-// every number cell right-aligned with spaces and closed by the pipe directly (tabPadRow),
-// instead of space padding.
+// tabPadding ("Save space using Tabs"): when the plugin writes a table, it is maximally compressed
+// (tabPadRow): a left-aligned cell is its text and one tab, a centered one gets half its spare
+// width as spaces before, a right-aligned one (--:, which number columns get) is padded on the left
+// and closed by the pipe directly; the --- row holds the minimal cells.
 // filterMaxValues: above this many distinct values a number, date or timespan column's filter
 // popup shows ranges instead of single values.
 // stickyHeader: every smart table's header is sticky (else only tables with `__f`); stickyMode
@@ -2605,15 +2605,25 @@ function fillDelimiterCell(cell, width) {
 	return lead + "-".repeat(Math.max(1, width - lead.length - trail.length)) + trail;
 }
 
-// A table row with its padding replaced. A text cell is one space, its trimmed text and one tab
-// before the closing pipe, whatever the --- row's alignment; an empty text cell is one space and
-// the tab. A cell of a right-aligned column (rightWidths: column index -> width, or { width, align }
-// where align(text) gives the decimal-aligned text or null) is one space and its text padded on
-// the left with spaces to the width (a --- cell stretched with dashes when `delimiter`, an empty
-// cell all spaces), closed by the pipe directly: its fixed width keeps the next column aligned,
-// so it needs no tab. Whitespace-only text before the first pipe (indentation) and after the last
-// pipe (a trailing \r) stays; a last cell without a closing pipe gets no tab.
-function tabPadRow(line, rightWidths = null, delimiter = false) {
+// The minimal --- cell of an alignment: "left" ---, "start" :-- (an explicit left), "center" :-:,
+// "right" --:.
+function minimalDelimiter(align) {
+	return align === "right" ? "--:" : align === "center" ? ":-:" : align === "start" ? ":--" : "---";
+}
+
+// A table row with its padding replaced, maximally compressed for elastic-tabstop editors
+// (AI root plan decision-table-tabs, TT15). `specs`: column index -> { align, width, decimal }
+// (align "left", "start", "center" or "right"; decimal(text) gives the decimal-aligned text or
+// null); a column without a spec is left-aligned.
+// - left (and start): the trimmed text and one tab, no space after the pipe (`|text→|`);
+// - center: the left half of the spare width as spaces, the text and one tab (`|  text→|`);
+// - right: the text padded on the left with spaces to the column width, closed by the pipe
+//   directly (`|   12.50|`); an empty cell is all spaces.
+// In the --- row (`delimiter`) every cell is its minimal form (---, :--, :-:, --:): a tab after
+// it, a right one padded on the left to the width instead (`|   --:|`).
+// Whitespace-only text before the first pipe (indentation) and after the last pipe (a trailing \r)
+// stays; a last cell without a closing pipe gets no tab.
+function tabPadRow(line, specs = null, delimiter = false) {
 	const pipes = findSeparatorPipes(line);
 	if (pipes.length === 0) return line;
 	const segs = [];
@@ -2624,22 +2634,33 @@ function tabPadRow(line, rightWidths = null, delimiter = false) {
 	}
 	const tail = line.slice(from);
 	const leading = segs[0].trim() === "";
-	// The cell's text and its end: a text cell ends in a tab, a right-aligned cell is padded to
-	// its column's width and ends directly at the pipe.
+	// A spec may also be the older form: a width (right-aligned) or { width, align: decimal function }.
+	const specOf = (k) => {
+		const s = specs ? specs.get(leading ? k - 1 : k) : undefined;
+		if (s === undefined) return { align: "left", width: 0 };
+		if (typeof s === "number") return { align: "right", width: s };
+		if (typeof s.align === "function") return { align: "right", width: s.width, decimal: s.align };
+		return s;
+	};
 	const cellText = (text, k) => {
-		const spec = rightWidths ? rightWidths.get(leading ? k - 1 : k) : undefined;
-		if (spec === undefined) return text + "\t";
-		const width = typeof spec === "number" ? spec : spec.width;
-		if (text === "") return " ".repeat(width);
-		if (delimiter) return fillDelimiterCell(text, width);
-		const aligned = typeof spec === "number" || !spec.align ? null : spec.align(text);
-		return (aligned === null ? text : aligned).padStart(width);
+		const spec = specOf(k);
+		if (delimiter) {
+			const d = minimalDelimiter(spec.align);
+			return spec.align === "right" ? d.padStart(spec.width) : d + "\t";
+		}
+		if (spec.align === "right") {
+			if (text === "") return " ".repeat(spec.width);
+			const aligned = spec.decimal ? spec.decimal(text) : null;
+			return (aligned === null ? text : aligned).padStart(spec.width);
+		}
+		if (spec.align === "center" && text !== "") return " ".repeat(Math.max(0, Math.floor((spec.width - text.length) / 2))) + text + "\t";
+		return text + "\t";
 	};
 	const out = segs.map((s, k) => {
 		if (k === 0) return leading ? s : s.match(/^\s*/)[0] + cellText(s.trim(), 0);
-		return " " + cellText(s.trim(), k);
+		return cellText(s.trim(), k);
 	});
-	const end = tail.trim() === "" ? tail : " " + tail.trim() + (tail.endsWith("\r") ? "\r" : "");
+	const end = tail.trim() === "" ? tail : tail.trim() + (tail.endsWith("\r") ? "\r" : "");
 	return out.join("|") + "|" + end;
 }
 
@@ -2687,35 +2708,50 @@ function formatFloatCell(raw, decimals) {
 	return new Intl.NumberFormat(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }).format(cellNumber(raw));
 }
 
-// The tab-padded lines start..end (header, --- row, body) of one table, as a Map line -> text.
-// A column is right-aligned when its index is in `typedRight` or all its non-empty data cells
-// (body lines not in `configLines`, - counted as empty) are numbers; its width is the longest
-// cell of the header and body, at least the --- cell's colons plus three dashes.
-// In a column of `decimalCols` (float) the number cells are also decimal-aligned: whole parts
-// right-aligned, decimal marks in one place, decimals padded on the right with spaces.
+// The alignment of a --- cell: "right" (--:), "center" (:-:), "start" (:--) or "left" (---).
+function delimiterAlign(cell) {
+	const c = (cell || "").trim();
+	const lead = c.startsWith(":");
+	const trail = c.length > 1 && c.endsWith(":");
+	return lead && trail ? "center" : trail ? "right" : lead ? "start" : "left";
+}
+
+// The tab-padded lines start..end (header, --- row, body) of one table, as a Map line -> text
+// (format: tabPadRow). The --- row decides a column's alignment; a number column (its index in
+// `typedRight`, or all its non-empty data cells numbers: body lines not in `configLines`, -
+// counted as empty) under a plain --- becomes right-aligned and gets --: (TT15). The width of a
+// right or centered column is its longest cell of the header and body, at least 3 (the --- cell).
+// In a right-aligned column of `decimalCols` (float) the number cells are also decimal-aligned:
+// whole parts right-aligned, decimal marks in one place, decimals padded on the right with spaces.
 function tabPadTableLines(lines, start, end, typedRight, configLines, decimalCols = new Set()) {
 	const cells = new Map();
 	for (let ln = start; ln <= end; ln++) cells.set(ln, splitRowCells(lines[ln]));
 	const columns = Math.max(0, ...Array.from(cells.values(), (c) => c.length));
-	const rightWidths = new Map();
+	const specs = new Map();
 	for (let i = 0; i < columns; i++) {
-		let right = typedRight.has(i);
-		if (!right) {
-			const data = [];
-			for (let ln = start + 2; ln <= end; ln++) {
-				const c = cells.get(ln)[i] || "";
-				if (!configLines.has(ln) && c !== "" && c !== NO_OPTION) data.push(c);
+		let align = delimiterAlign(cells.get(start + 1)[i]);
+		if (align === "left") {
+			let number = typedRight.has(i);
+			if (!number) {
+				const data = [];
+				for (let ln = start + 2; ln <= end; ln++) {
+					const c = cells.get(ln)[i] || "";
+					if (!configLines.has(ln) && c !== "" && c !== NO_OPTION) data.push(c);
+				}
+				number = data.length > 0 && data.every((c) => NUMBER_CELL_RE.test(c));
 			}
-			right = data.length > 0 && data.every((c) => NUMBER_CELL_RE.test(c));
+			if (number) align = "right";
 		}
-		if (!right) continue;
-		const delim = cells.get(start + 1)[i] || "---";
-		let width = fillDelimiterCell(delim, 0).length + 2; // the colons and three dashes
+		if (align === "left" || align === "start") {
+			specs.set(i, { align, width: 0 });
+			continue;
+		}
+		let width = 3;
 		for (let ln = start; ln <= end; ln++) {
 			if (ln !== start + 1) width = Math.max(width, (cells.get(ln)[i] || "").length);
 		}
-		if (!decimalCols.has(i)) {
-			rightWidths.set(i, width);
+		if (align === "center" || !decimalCols.has(i)) {
+			specs.set(i, { align, width });
 			continue;
 		}
 		let wholeWidth = 0;
@@ -2727,15 +2763,15 @@ function tabPadTableLines(lines, start, end, typedRight, configLines, decimalCol
 			wholeWidth = Math.max(wholeWidth, whole.length);
 			fractionWidth = Math.max(fractionWidth, fraction.length);
 		}
-		const align = (text) => {
+		const decimal = (text) => {
 			if (!FLOAT_CELL_RE.test(text)) return null;
 			const [whole, fraction] = splitDecimal(text);
 			return whole.padStart(wholeWidth) + fraction.padEnd(fractionWidth);
 		};
-		rightWidths.set(i, { width: Math.max(width, wholeWidth + fractionWidth), align });
+		specs.set(i, { align, width: Math.max(width, wholeWidth + fractionWidth), decimal });
 	}
 	const out = new Map();
-	for (let ln = start; ln <= end; ln++) out.set(ln, tabPadRow(lines[ln], rightWidths, ln === start + 1));
+	for (let ln = start; ln <= end; ln++) out.set(ln, tabPadRow(lines[ln], specs, ln === start + 1));
 	return out;
 }
 
@@ -4288,12 +4324,12 @@ class TableFieldsSettingTab extends PluginSettingTab {
 			.setName("Save space using Tabs")
 			.setDesc(
 				"When Table Fields writes a table (checkbox, dropdown, sort, type change, mark command), " +
-				"every row of that table, header and --- row included, is written without space padding: " +
-				"text left-aligned and ended by one tab (| text<Tab>|), number columns (int, float, currency, " +
-				"percentage, timespan or only numbers) right-aligned with spaces and closed by the | " +
-				"directly (|   12.50|). Smaller files whose columns still line up " +
-				"in an elastic-tabstop (Rubberband) editor; the --- row keeps setting the display " +
-				"alignment. A table you edit (Obsidian's table editor pads it with spaces) gets its tabs " +
+				"every row of that table, header and --- row included, is compressed: a left-aligned cell is " +
+				"its text and one tab (|text<Tab>|), a centered one gets half its spare width as spaces before, " +
+				"a right-aligned one is padded on the left and closed by the | directly (|   12.50|). The --- row " +
+				"decides the alignment and holds only ---, :--, :-: or --:; number columns (int, float, currency, " +
+				"percentage, timespan or only numbers) under --- get --:. Smaller files whose columns still line up " +
+				"in an elastic-tabstop (Rubberband) editor. A table you edit (Obsidian's table editor pads it with spaces) gets its tabs " +
 				"back when you leave it. Tables you do not edit stay as they are."
 			)
 			.addToggle((toggle) =>
