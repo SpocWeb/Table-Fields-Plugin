@@ -121,9 +121,12 @@ else into the metadata table, never into a comment.
 
 ### Checkbox columns have several spellings
 
-A checkbox column can be written as `box` or as `checkbox`; both mean the same. In a type row a lone
-`__` is the short form of `__box`, so `__`, `__box` and `__checkbox` are equivalent. An empty cell
+A checkbox column can be written as `x`, `box` or `checkbox`; all mean the same. In a type row a lone
+`__` is the short form of `__box`, so `__`, `__x`, `__box` and `__checkbox` are equivalent. An empty cell
 in the type row means `text`.
+Two more short names: `%` for `percentage` and `time` for `timespan` (`duration` is read too).
+The plugin writes the short names `__x`, `__%` and `__time` (and `x`, `%`, `time` in a metadata table);
+the long names keep working.
 
 ![Right-click a column header to choose its Table Fields type.](assets/readme/02-field-type-menu.png)
 
