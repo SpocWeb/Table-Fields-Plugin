@@ -293,7 +293,7 @@ test("the mark command writes the whole table padded, with its new type row", ()
 	try {
 		const editor = fakeEditor(["| Task | Done |", "| ---- | ---- |", "| a    | [x]  |"].join("\n"));
 		plugin.module.exports.prototype.markTableAsSmart.call({}, editor);
-		assert.strictEqual(editor.text(), ["| Task\t| Done\t|", "| ----\t| ----\t|", "| __text\t| __\t|", "| a\t| [x]\t|"].join("\n"));
+		assert.strictEqual(editor.text(), ["| Task\t| Done\t|", "| ----\t| ----\t|", "| __text\t| __x\t|", "| a\t| [x]\t|"].join("\n"));
 	} finally {
 		setTabPadding(false);
 	}

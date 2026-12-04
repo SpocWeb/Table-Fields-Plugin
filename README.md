@@ -191,7 +191,8 @@ A missing note inserts Obsidian's table and says so; an empty setting, or turnin
   decimals as the value with the most (`1.5`, `12.25`, `0.125` show as `1.500`, `12.250`, `0.125`),
   so the decimal separators line up; an option row such as `__2` fixes the count.
   An `int` cell with decimals is shown as written.
-- **Percent columns** — kept as simple `60%` text, aligned for easy scanning.
+- **Percent columns** — store the bare number (`60`), shown as `60%` and right-aligned;
+  a cell written as `60%` is shown as written.
 - **Date columns** — stored in a standard form, shown in your local date style.
 - **Right-click setup** — change any column's type or sort by it from the table itself, no config
   screen needed.

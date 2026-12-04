@@ -103,14 +103,21 @@ function findCommentAbove(lines, headerLine) {
 	return { start, end: i, config: parseConfigBlock(inner) };
 }
 
-// Type names as written; `box` is the short name of `checkbox`, both are accepted.
-const FIELD_TYPES = ["text", "box", "checkbox", "select", "date", "currency", "percentage", "timespan", "duration", "int", "float"];
+// Type names as written; `box` and `x` are short names of `checkbox`, `%` of `percentage`,
+// `time` and `duration` of `timespan`; all are accepted (AI root plan table-insert-template).
+const FIELD_TYPES = ["text", "box", "checkbox", "x", "select", "date", "currency", "percentage", "%", "timespan", "duration", "time", "int", "float"];
 
-// The internal type of a written type name: lower case, `box` read as `checkbox`,
-// `duration` read as `timespan`.
+// The internal type of a written type name: lower case, short names read as their type.
 function fieldType(name) {
 	const t = (name || "").trim().toLowerCase();
-	return t === "box" ? "checkbox" : t === "duration" ? "timespan" : t;
+	return t === "box" || t === "x" ? "checkbox" : t === "duration" || t === "time" ? "timespan" : t === "%" ? "percentage" : t;
+}
+
+// The name the plugin writes for a type (type row cell without its mark, metadata Type cell):
+// the short names x, % and time, the others as they are.
+function shortTypeName(type) {
+	const t = fieldType(type);
+	return t === "checkbox" ? "x" : t === "percentage" ? "%" : t === "timespan" ? "time" : t;
 }
 
 // A GFM delimiter row: every cell is dashes with optional alignment colons.
@@ -158,9 +165,17 @@ function typeCellsOf(line) {
 	return splitRowCells(line).map((c) => (c === CONFIG_MARK ? "box" : c.startsWith(CONFIG_MARK) ? c.slice(CONFIG_MARK.length).trim() : isBlankConfigCell(c) ? "" : c));
 }
 
-// A type as written into a type row: box as the lone CONFIG_MARK, others prefixed.
+// A type as written into a type row: its short name prefixed (`__x`, `__%`, `__time`, `__date`).
+// A lone CONFIG_MARK is still read as box.
 function typeCellText(type) {
-	return fieldType(type) === "checkbox" ? CONFIG_MARK : CONFIG_MARK + type;
+	return CONFIG_MARK + shortTypeName(type);
+}
+
+// A percentage cell as shown: a bare number gets its % appended (`60` shows as `60%`); a cell that
+// already ends in % or is no number is shown as written. The file keeps the bare number.
+function formatPercentCell(raw) {
+	const s = (raw || "").trim();
+	return /^[-+]?\d+(?:[.,]\d+)?$/.test(s) ? s + "%" : raw;
 }
 
 // Whether cells are column types: each a known type or empty, at least one not empty.
@@ -2144,6 +2159,8 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 				break;
 			}
 			case "percentage": {
+				const formatted = formatPercentCell(raw);
+				if (formatted !== raw) td.textContent = formatted;
 				td.classList.add("tf-cell-right");
 				break;
 			}
@@ -2965,7 +2982,7 @@ function renderWidgetCell(td, col, cell, view, md, resolve = null) {
 			break;
 		}
 		case "percentage": {
-			td.textContent = raw;
+			td.textContent = formatPercentCell(raw);
 			td.classList.add("tf-cell-right");
 			break;
 		}
@@ -3520,12 +3537,12 @@ class SmartTableWidget extends WidgetType {
 							for (let ln = 0; ln <= meta.end; ln++) {
 								lines.push(doc.line(ln + 1).text);
 							}
-							const insert = metaWithType(lines, meta, col.name, ty).join("\n");
+							const insert = metaWithType(lines, meta, col.name, shortTypeName(ty)).join("\n");
 							view.dispatch({ changes: { from: doc.line(meta.start + 1).from, to: doc.line(meta.end + 1).to, insert }, userEvent: TF_WRITE });
 							return;
 						}
 						if (this.data.typeCells) {
-							if (typeCell) dispatchCell(view, typeCell, this.data.typeMark ? typeCellText(ty) : ty);
+							if (typeCell) dispatchCell(view, typeCell, this.data.typeMark ? typeCellText(ty) : shortTypeName(ty));
 							return;
 						}
 						// The comment format keeps the long name the original plugin reads.
@@ -4037,15 +4054,15 @@ function buildUsageMd(img) {
 	"## Field types",
 	"",
 	"- **text** — plain text.",
-	"- **box** (or **checkbox**) — stored as [x] or [ ], shown as a clickable box.",
+	"- **box** (or **x**, **checkbox**) — stored as [x] or [ ], shown as a clickable box.",
 	"- **select** — a dropdown; the choices come from the column's options list.",
 	"- **date** — stored as YYYY-MM-DD, shown in your local date style.",
 	"- **currency** — a plain number (e.g. 1200.00); the symbol comes from options (e.g. EUR), none without one.",
 	"- **int** — a whole number, shown with thousands separators, right-aligned, sorted by value.",
 	"- **float** — a decimal number; every cell shows as many decimals as the one with the most",
 	"  (or as an option like __2 says), so the decimal separators line up.",
-	"- **percentage** — kept as simple NN% text, right-aligned.",
-	"- **timespan** (or **duration**) — written as h:mm:ss or as an ISO duration like PT3h or PT1H30M;",
+	"- **percentage** (or **%**) — stored as a bare number (60), shown with % (60%), right-aligned; a cell written as 60% stays as written.",
+	"- **timespan** (or **time**, **duration**) — written as h:mm:ss or as an ISO duration like PT3h or PT1H30M;",
 	"  shown as [w-][d_]hh:mm:ss (2w-3d_04:05:06), right-aligned, sorted by length. The text stays as written.",
 	"",
 	"![Ticking a checkbox writes the value straight back to the Markdown table.](" + img("03-checkbox-field.png") + ")",
@@ -4107,8 +4124,9 @@ const SKILL_TEXT = [
 	"    | ...    | ...      | ...    | ...        | ...   |",
 	"",
 	"- Type row: the config row of type names, one per column: text, box, select, date, int, float,",
-	"  currency, percentage, timespan. An empty cell means text, a lone __ means box; checkbox is an",
-	"  alias of box.",
+	"  currency, percentage, timespan. Short names: x for box, % for percentage, time for timespan",
+	"  (the plugin writes these: __x, __%, __time). An empty cell means text, a lone __ means box;",
+	"  checkbox is an alias of box, duration of timespan.",
 	"- Option rows: the other config rows, one option per row and column. For select, the allowed",
 	"  values; for currency, a single ISO currency code such as USD; for float, optionally one digit,",
 	"  the decimal places shown (e.g. __2). Write a single - in a cell",
@@ -4136,7 +4154,7 @@ const SKILL_TEXT = [
 	"- currency: a plain number, no symbol or commas. Example: 1200.50",
 	"- int: a whole number, no separators. Example: 1234",
 	"- float: a decimal number with a dot, no thousands separators. Example: 12.25",
-	"- percentage: a number followed by a percent sign. Example: 60%",
+	"- percentage: a bare number, shown with a percent sign. Example: 60 (shown as 60%); 60% is read too.",
 	"- timespan (alias duration): h:mm:ss or an ISO 8601 duration without years and months. Examples: 12:34:56, PT3h, PT1H30M, P1DT12H",
 	"Values are stored in this plain, canonical form; the plugin only formats them on screen.",
 	"",
