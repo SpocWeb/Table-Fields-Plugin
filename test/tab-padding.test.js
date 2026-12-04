@@ -7,7 +7,7 @@
  * after the pipe; a centered cell gets the left half of the spare width as spaces before its text
  * and a tab; a right-aligned cell (--: in the --- row, which a number column gets) is padded on
  * the left to the column width and closed by the pipe directly ("|   12.50|"); the --- row holds
- * the minimal cells ---, :--, :-: with a tab and a right one padded ("|   --:|"). Tables the write
+ * the minimal cells -, :-, :-: with a tab and a right one padded ("|    -:|", TT17). Tables the write
  * does not touch, plain tables and the option switched off leave the text as it is.
  * Run: npm test
  */
@@ -65,7 +65,7 @@ test("a padded table still parses with the same types and delimiter row", () => 
 test("a touched smart table is padded on every row, header and --- row included", () => {
 	const { lines, changed } = tabPadTouchedTables(SMART, [[3, 3]]);
 	// Done is centered (:--:): width 4, so __ gets 1 space before it, [x] none.
-	assert.deepStrictEqual(plain(lines), ["|Task\t|Done\t|", "|---\t|:-:\t|", "|__text\t| __\t|", "|a\t|[x]\t|"]);
+	assert.deepStrictEqual(plain(lines), ["|Task\t|Done\t|", "|-\t|:-:\t|", "|__text\t| __\t|", "|a\t|[x]\t|"]);
 	assert.deepStrictEqual(plain(changed), [0, 1, 2, 3]);
 });
 
@@ -83,7 +83,7 @@ test("the metadata table above a touched table is padded too", () => {
 	assert.deepStrictEqual(plain(changed), [0, 1, 2, 4, 5, 6]);
 	assert.strictEqual(lines[0], "|Column\t|Type\t|");
 	assert.strictEqual(lines[3], "");
-	assert.strictEqual(lines[5], "|---\t|---\t|");
+	assert.strictEqual(lines[5], "|-\t|-\t|");
 });
 
 // Typed: Amount is currency, Share percentage. Untyped: Qty holds only numbers (and a - and an
@@ -104,7 +104,7 @@ test("the --- row decides the alignment, a number column under --- becomes --:",
 	const { lines } = tabPadTouchedTables(NUMBERS, [[4, 4]]);
 	assert.deepStrictEqual(plain(lines), [
 		"| Name\t|    Amount|       Share|Qty\t|Code\t|",
-		"|:-:\t|       --:|         --:|:-:\t|---\t|",
+		"|:-:\t|        -:|          -:|:-:\t|-\t|",
 		"|__text\t|__currency|__percentage|\t|\t|",
 		"|  -\t|     __EUR|           -| -\t|-\t|",
 		"|  ab\t|     12.50|          5%| 3\t|7\t|",
@@ -165,7 +165,7 @@ test("a table Obsidian's table editor padded with spaces gets its tabs back", ()
 	// The first two columns are right-aligned by their --- cells (width 17), the third left.
 	assert.deepStrictEqual(plain(tabPadTouchedTables(doc, [[0, 4]]).lines), [
 		"|casdfsadfsadfsadf|aasdfasdfasdfasfd|basdfasdfasdfsdf\t|",
-		"|              --:|              --:|---\t|",
+		"|               -:|               -:|-\t|",
 		"|           __text|       __currency|__text\t|",
 		"|         sdfxdsgf|                1|u\t|",
 		"|                y|       3333333333|v\t|",
@@ -190,7 +190,7 @@ test("an edited table is padded once the cursor and the focus have left it", () 
 
 test("a --- cell is its minimal form: a tab after it, a right one padded to the width", () => {
 	const specs = new Map([[0, { align: "right", width: 6 }], [1, { align: "center", width: 5 }], [3, { align: "start", width: 0 }]]);
-	assert.strictEqual(tabPadRow("| ------: | :-----: | ------ | :--- |", specs, true), "|   --:|:-:\t|---\t|:--\t|");
+	assert.strictEqual(tabPadRow("| ------: | :-----: | ------ | :--- |", specs, true), "|    -:|:-:\t|-\t|:-\t|");
 });
 
 test("a right-aligned first cell of a row without outer pipes ends at the pipe, and an empty one is spaces", () => {
@@ -233,7 +233,7 @@ test("the editor filter pads the table of a plugin write in the same transaction
 		assert.ok(Array.isArray(out), "transaction plus padding changes");
 		assert.strictEqual(out[0], tr);
 		assert.strictEqual(out[1].sequential, true);
-		assert.deepStrictEqual(plain(out[1].changes.map((c) => c.insert)), ["|Task\t|Done\t|", "|---\t|:-:\t|", "|__text\t| __\t|", "|a\t|[x]\t|"]);
+		assert.deepStrictEqual(plain(out[1].changes.map((c) => c.insert)), ["|Task\t|Done\t|", "|-\t|:-:\t|", "|__text\t| __\t|", "|a\t|[x]\t|"]);
 		assert.strictEqual(out[1].changes[0].from, "Intro\n".length);
 	} finally {
 		setTabPadding(false);
@@ -291,7 +291,7 @@ test("a Reading view write-back pads the table in one editor transaction", () =>
 		const editor = fakeEditor(SMART.join("\n"));
 		writeBack(editor, 1, 1, "[ ]");
 		assert.strictEqual(editor.transactions, 1);
-		assert.strictEqual(editor.text(), ["|Task\t|Done\t|", "|---\t|:-:\t|", "|__text\t| __\t|", "|a\t|[ ]\t|"].join("\n"));
+		assert.strictEqual(editor.text(), ["|Task\t|Done\t|", "|-\t|:-:\t|", "|__text\t| __\t|", "|a\t|[ ]\t|"].join("\n"));
 	} finally {
 		setTabPadding(false);
 	}
@@ -308,7 +308,7 @@ test("the mark command writes the whole table padded, with its new type row", ()
 	try {
 		const editor = fakeEditor(["| Task | Done |", "| ---- | ---- |", "| a    | [x]  |"].join("\n"));
 		plugin.module.exports.prototype.markTableAsSmart.call({}, editor);
-		assert.strictEqual(editor.text(), ["|Task\t|Done\t|", "|---\t|---\t|", "|__text\t|__x\t|", "|a\t|[x]\t|"].join("\n"));
+		assert.strictEqual(editor.text(), ["|Task\t|Done\t|", "|-\t|-\t|", "|__text\t|__x\t|", "|a\t|[x]\t|"].join("\n"));
 	} finally {
 		setTabPadding(false);
 	}

@@ -2605,10 +2605,10 @@ function fillDelimiterCell(cell, width) {
 	return lead + "-".repeat(Math.max(1, width - lead.length - trail.length)) + trail;
 }
 
-// The minimal --- cell of an alignment: "left" ---, "start" :-- (an explicit left), "center" :-:,
-// "right" --:.
+// The minimal --- cell of an alignment (TT17): "left" -, "start" :- (an explicit left), "center" :-:,
+// "right" -:. Obsidian reads all four in Live Preview and Reading view (probed 2026-12-04).
 function minimalDelimiter(align) {
-	return align === "right" ? "--:" : align === "center" ? ":-:" : align === "start" ? ":--" : "---";
+	return align === "right" ? "-:" : align === "center" ? ":-:" : align === "start" ? ":-" : "-";
 }
 
 // A table row with its padding replaced, maximally compressed for elastic-tabstop editors
@@ -2619,8 +2619,8 @@ function minimalDelimiter(align) {
 // - center: the left half of the spare width as spaces, the text and one tab (`|  text→|`);
 // - right: the text padded on the left with spaces to the column width, closed by the pipe
 //   directly (`|   12.50|`); an empty cell is all spaces.
-// In the --- row (`delimiter`) every cell is its minimal form (---, :--, :-:, --:): a tab after
-// it, a right one padded on the left to the width instead (`|   --:|`).
+// In the --- row (`delimiter`) every cell is its minimal form (-, :-, :-:, -:; TT17): a tab after
+// it, a right one padded on the left to the width instead (`|    -:|`).
 // Whitespace-only text before the first pipe (indentation) and after the last pipe (a trailing \r)
 // stays; a last cell without a closing pipe gets no tab.
 function tabPadRow(line, specs = null, delimiter = false) {
@@ -2719,8 +2719,9 @@ function delimiterAlign(cell) {
 // The tab-padded lines start..end (header, --- row, body) of one table, as a Map line -> text
 // (format: tabPadRow). The --- row decides a column's alignment; a number column (its index in
 // `typedRight`, or all its non-empty data cells numbers: body lines not in `configLines`, -
-// counted as empty) under a plain --- becomes right-aligned and gets --: (TT15). The width of a
-// right or centered column is its longest cell of the header and body, at least 3 (the --- cell).
+// counted as empty) under a plain --- becomes right-aligned and gets -: (TT15, TT17). The width of
+// a right or centered column is its longest cell of the header and body, at least its minimal
+// --- cell (2 for -:, 3 for :-:).
 // In a right-aligned column of `decimalCols` (float) the number cells are also decimal-aligned:
 // whole parts right-aligned, decimal marks in one place, decimals padded on the right with spaces.
 function tabPadTableLines(lines, start, end, typedRight, configLines, decimalCols = new Set()) {
@@ -2746,7 +2747,7 @@ function tabPadTableLines(lines, start, end, typedRight, configLines, decimalCol
 			specs.set(i, { align, width: 0 });
 			continue;
 		}
-		let width = 3;
+		let width = minimalDelimiter(align).length;
 		for (let ln = start; ln <= end; ln++) {
 			if (ln !== start + 1) width = Math.max(width, (cells.get(ln)[i] || "").length);
 		}
@@ -4327,8 +4328,8 @@ class TableFieldsSettingTab extends PluginSettingTab {
 				"every row of that table, header and --- row included, is compressed: a left-aligned cell is " +
 				"its text and one tab (|text<Tab>|), a centered one gets half its spare width as spaces before, " +
 				"a right-aligned one is padded on the left and closed by the | directly (|   12.50|). The --- row " +
-				"decides the alignment and holds only ---, :--, :-: or --:; number columns (int, float, currency, " +
-				"percentage, timespan or only numbers) under --- get --:. Smaller files whose columns still line up " +
+				"decides the alignment and holds only -, :-, :-: or -:; number columns (int, float, currency, " +
+				"percentage, timespan or only numbers) under a plain --- get -:. Smaller files whose columns still line up " +
 				"in an elastic-tabstop (Rubberband) editor. A table you edit (Obsidian's table editor pads it with spaces) gets its tabs " +
 				"back when you leave it. Tables you do not edit stay as they are."
 			)

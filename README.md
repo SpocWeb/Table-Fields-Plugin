@@ -314,20 +314,21 @@ This is a separate step: the first undo after leaving the table restores the spa
 The table is compressed as far as it goes; spaces stay only where an elastic-tabstop editor needs them to align a cell.
 The `---` row decides each column's alignment:
 
-- **Left-aligned** (`---` or `:--`): no space after the `|`, the text and **one tab** before the next `|` (`|Draft PRD→|`).
+- **Left-aligned** (`-` or `:-`): no space after the `|`, the text and **one tab** before the next `|` (`|Draft PRD→|`).
   An empty cell is only the tab.
 - **Centered** (`:-:`): the left half of the column's spare width as spaces, the text and one tab (`|  Draft PRD→|`).
   An empty cell is only the tab.
-- **Right-aligned** (`--:`): the text padded on the left with spaces to the column's widest cell,
+- **Right-aligned** (`-:`): the text padded on the left with spaces to the column's widest cell,
   ending **directly at the `|`**, without a tab (`|   1200.00|`);
   all its cells have the same width, so the next column stays aligned. An empty cell is spaces only.
 - **Number columns become right-aligned**: a column under a plain `---` whose type is `int`, `float`, `currency`, `percentage` or `timespan`,
-  or whose data cells are all numbers such as `12`, `4.2`, `1,5` or `60%` (`-` and empty cells do not count), gets `--:`,
-  so Obsidian shows it right-aligned too. An explicit `:--` or `:-:` stays.
+  or whose data cells are all numbers such as `12`, `4.2`, `1,5` or `60%` (`-` and empty cells do not count), gets `-:`,
+  so Obsidian shows it right-aligned too. An explicit `:-` or `:-:` stays.
   In a `float` column the decimal separators line up too: `|  1.5  |`, `| 12.25 |`, `|  0.125|`;
   the values themselves are never changed.
-- **The `---` row** holds the minimal cells `---`, `:--` and `:-:`, each followed by a tab,
-  and `--:` padded on the left to the column's width (`|       --:|`).
+- **The `---` row** holds the minimal cells `-`, `:-` and `:-:`, each followed by a tab,
+  and `-:` padded on the left to the column's width (`|        -:|`).
+  Obsidian reads these single-dash cells in Live Preview and Reading view.
 
 ### Example: a typed table
 
@@ -348,7 +349,7 @@ After a checkbox click, the file holds:
 
 ```text
 |     Task→|Status→|    Amount|       Share|Done→|
-|:-:→|---→|       --:|         --:|---→|
+|:-:→|-→|        -:|          -:|-→|
 |    __text→|__select→|__currency|__percentage|__→|
 |      -→|__Todo→|     __EUR|           -|-→|
 |      -→|__Done→|         -|           -|-→|
@@ -358,13 +359,13 @@ After a checkbox click, the file holds:
 
 `Task` is centered by its `:-:` cell.
 `Amount` (currency) and `Share` (percentage) are number columns under a plain `---`,
-so they get `--:` and are right-aligned to their widest cell, which here is the type cell, and need no tab.
-The table shrinks from 422 to 338 characters.
+so they get `-:` and are right-aligned to their widest cell, which here is the type cell, and need no tab.
+The table shrinks from 422 to 334 characters.
 An elastic-tabstop editor shows it as:
 
 ```text
 |     Task      |Status   |    Amount|       Share|Done |
-|:-:            |---      |       --:|         --:|---  |
+|:-:            |-        |        -:|          -:|-    |
 |    __text     |__select |__currency|__percentage|__   |
 |      -        |__Todo   |     __EUR|           -|-    |
 |      -        |__Done   |         -|           -|-    |
@@ -393,12 +394,12 @@ After a checkbox click, both tables are rewritten:
 
 ```text
 |Column→|Type→|Unit→|Scale|Description→|
-|---→|---→|---→|  --:|---→|
+|-→|-→|-→|   -:|-→|
 |Cost→|→|EUR→| 1000|cost of all runs→|
 |Done→|box→|→|     |reviewed by me→|
 
 |Run→|Cost|Code→|Done→|
-|---→| --:|---→|---→|
+|-→|  -:|-→|-→|
 |first→| 4.2|7→|[ ]→|
 |second→|  12|x1→|[x]→|
 |third→|   -|9→|[ ]→|
