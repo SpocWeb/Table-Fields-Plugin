@@ -17,7 +17,7 @@ flowchart TD
     PARSE --> LP["Live Preview<br/>CM6 StateField (smartTableField)<br/>→ buildSmartTableDecorations()"]
     PARSE --> SM["Source mode<br/>editorLivePreviewField guard<br/>→ no-op, raw Markdown"]
 
-    RV --> CELLS["Interactive / formatted cells<br/>checkbox · select · date · currency · percentage"]
+    RV --> CELLS["Interactive / formatted cells<br/>checkbox · select · combo · date · currency · percentage"]
     LP --> WIDGET["SmartTableWidget (block Decoration.replace)<br/>renders its own &lt;table&gt;"]
     WIDGET --> CELLS
     WIDGET --> MENU["Right-click header<br/>showColumnMenu() → Obsidian Menu"]

@@ -98,6 +98,89 @@
 	border-color: var(--interactive-accent);
 }
 
+/* Combo cell: the value as text with a ▾; a click opens .tf-combo-popup */
+.tf-combo {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 1.4em;
+	cursor: pointer;
+	border-radius: var(--radius-s);
+}
+
+.tf-combo:hover,
+.tf-combo:focus-visible {
+	background: var(--background-modifier-hover);
+	outline: none;
+}
+
+.tf-combo-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.tf-combo-chevron {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.tf-combo:hover .tf-combo-chevron {
+	color: var(--interactive-accent);
+}
+
+.tf-combo-popup {
+	position: fixed;
+	z-index: var(--layer-popover);
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-width: 360px;
+	padding: 6px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-small);
+}
+
+.tf-combo-input {
+	width: 100%;
+}
+
+.tf-combo-list {
+	max-height: 40vh;
+	overflow-y: auto;
+}
+
+.tf-combo-item {
+	padding: 2px 6px;
+	border-radius: var(--radius-s);
+	cursor: pointer;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.tf-combo-item:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tf-combo-item.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.tf-combo-current::after {
+	content: " ✓";
+	opacity: 0.7;
+}
+
+.tf-combo-hint {
+	padding: 2px 6px;
+	color: var(--text-muted);
+	font-style: italic;
+}
+
 /* Live Preview widget table (replaces the native CM6 table when the cursor is outside) */
 .tf-lp-wrap {
 	margin: var(--p-spacing) 0;

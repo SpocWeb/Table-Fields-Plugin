@@ -17,7 +17,7 @@ flowchart TD
     PARSE --> LP["实时预览<br/>CM6 StateField (smartTableField)<br/>→ buildSmartTableDecorations()"]
     PARSE --> SM["源码模式<br/>editorLivePreviewField 守卫<br/>→ 不处理，保持原始 Markdown"]
 
-    RV --> CELLS["可交互 / 格式化单元格<br/>checkbox · select · date · currency · percentage"]
+    RV --> CELLS["可交互 / 格式化单元格<br/>checkbox · select · combo · date · currency · percentage"]
     LP --> WIDGET["SmartTableWidget (块级 Decoration.replace)<br/>渲染自己的 &lt;table&gt;"]
     WIDGET --> CELLS
     WIDGET --> MENU["右键表头<br/>showColumnMenu() → Obsidian Menu"]

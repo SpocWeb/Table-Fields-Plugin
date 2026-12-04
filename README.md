@@ -17,6 +17,7 @@ file, no lock-in.
 
 - ☑️ **Checkboxes you can tick** — click to mark something done, right in the table.
 - 🔽 **Dropdowns** — pick a status or category from a fixed list, so values never drift.
+- 🔎 **Combo fields** — pick a value already in the column or type a new one; typed words narrow the list.
 - 💲 **Money, %, and dates that look right** — amounts line up with a currency symbol, dates read in
   your local format, percentages align neatly.
 - 🖱️ **Right-click a column to set what it is or sort by it** — no settings screen to hunt through.
@@ -163,7 +164,7 @@ immediately, leave the note and open it again to refresh the rendered dropdown.
 2. Put your cursor in it and run the command **"Table Fields: Mark table under cursor as Table
    Fields"** — it looks at your data and sets up the columns for you.
 3. Want to change a column? **Right-click its header** and pick the type (text, box (checkbox), dropdown,
-   date, money, or percent).
+   combo, date, money, or percent).
 4. Want to sort? The same menu has **Sort ascending** and **Sort descending**. The type and option
    rows stay at the top; the data rows are ordered by the column's type (numbers by value, dates
    by date, unchecked boxes before checked ones, dropdown values in the order of their options),
@@ -181,11 +182,22 @@ on lines of its own and without the note's front matter.
 Keep a table there with a type row and every `__` row you use, and each new table starts typed.
 A missing note inserts Obsidian's table and says so; an empty setting, or turning the plugin off, gives Obsidian's command back.
 
+Two ready-made notes are in [templates/](templates/), with 1 column per type and every kind of `__` row:
+[Table-Rows.md](templates/Table-Rows.md) keeps types and options in `__` rows,
+[Table-Meta.md](templates/Table-Meta.md) in a metadata table above the data table.
+Copy them into your templates folder (`_Templates` by default) to start from them.
+They also work without the plugin, through Obsidian's core Templates or Templater.
+
 ## Each field type keeps one kind of value tidy
 
 - **Checkbox columns** — turn a column of `done / not done` into clickable boxes.
 - **Dropdown (select) columns** — give a column a fixed set of choices (like *Todo / Doing / Done*)
   so everyone uses the same words.
+- **Combo columns** (`__combo`) — pick a value already in the column or type a new one; no option rows needed.
+  Click the cell (or its ▾): typed words narrow the list to the values containing all of them, in any order.
+  Enter writes the highlighted value, Shift+Enter what you typed, Esc cancels.
+  Option rows, if any, are listed first and set the sort order, as for `select`.
+  The search box of the column filter matches several words the same way.
 - **Money columns** — type a plain number; it's lined up on the right with two decimals,
   and with a currency symbol when the column's option row names a currency code such as `__EUR`.
   Without a code no symbol is shown, only the column's unit if it has one.
@@ -253,6 +265,7 @@ so it applies again when you reopen the note, on any device:
   3 to 25 of them, one per cluster of values where the values cluster, cut at round numbers, month starts or whole hours.
   Change the 25 in **Settings → Table Fields → Options → Filter: values listed before ranges**.
   Text and dropdown columns always list every value; use the search box to narrow a long list.
+  The search keeps the values containing every word you type, in any order (`ber ma` finds *Max Berger* and *Berta Mahler*).
 - A popup line can show a mixed tick (`–`) when only some of its values are hidden, for example by a hand-written cell.
   **OK** leaves those values as they are unless you tick or untick the line.
 

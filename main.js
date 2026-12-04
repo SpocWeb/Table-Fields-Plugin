@@ -105,7 +105,7 @@ function findCommentAbove(lines, headerLine) {
 
 // Type names as written; `box` and `x` are short names of `checkbox`, `%` of `percentage`,
 // `time` and `duration` of `timespan`; all are accepted (AI root plan table-insert-template).
-const FIELD_TYPES = ["text", "box", "checkbox", "x", "select", "date", "currency", "percentage", "%", "timespan", "duration", "time", "int", "float"];
+const FIELD_TYPES = ["text", "box", "checkbox", "x", "select", "combo", "date", "currency", "percentage", "%", "timespan", "duration", "time", "int", "float"];
 
 // The internal type of a written type name: lower case, short names read as their type.
 function fieldType(name) {
@@ -2152,6 +2152,32 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 				});
 				break;
 			}
+			case "combo": {
+				// The rendered value stays; value and choices come from the source when the list opens.
+				renderComboCell(td, (text) => {
+					while (td.firstChild) {
+						text.appendChild(td.firstChild);
+					}
+				}, (anchor) => {
+					const info = ctx.getSectionInfo(el);
+					if (!info) {
+						return;
+					}
+					const lines = info.text.split("\n");
+					const lastRowLine = lastTableRow(lines, info.lineStart);
+					const resolved = resolveTable(lines, info.lineStart, lastRowLine);
+					if (!resolved) {
+						return;
+					}
+					const t = Object.assign({ headerLine: info.lineStart, lastRowLine }, resolved);
+					const current = unescapePipes(splitRowCells(lines[info.lineStart + 2 + rowIndex] || "")[colIndex] || "");
+					openComboPopup(anchor, current, comboChoices(col.options, columnValues(lines, t, colIndex)), (value) => {
+						this.rememberTickedRow(td, el, ctx, rowIndex);
+						this.writeBackCell(el, ctx, rowIndex, colIndex, value);
+					});
+				});
+				break;
+			}
 			case "currency": {
 				const formatted = formatCurrency(raw, col.options && col.options[0], col.unit);
 				if (formatted != null) td.textContent = formatted;
@@ -2461,8 +2487,8 @@ function openFilterPopup(anchor, lines, t, colIndex, apply, sort) {
 	all.label.classList.add("tf-filter-all");
 	const rows = popupLines.map((line) => lineEl(line.label, line.count));
 	const matching = () => {
-		const q = search.value.trim().toLowerCase();
-		return popupLines.map((line) => q === "" || line.label.toLowerCase().includes(q));
+		const words = searchWords(search.value);
+		return popupLines.map((line) => matchesWords(line.label, words));
 	};
 	const paint = () => {
 		const match = matching();
@@ -2556,6 +2582,199 @@ function openFilterPopup(anchor, lines, t, colIndex, apply, sort) {
 	doc.addEventListener("keydown", onKey, true);
 	openFilter = { popup, close };
 	search.focus();
+}
+
+// The words of a search text: split at whitespace, lower case, empty words dropped.
+function searchWords(query) {
+	return (query || "").toLowerCase().split(/\s+/).filter((w) => w !== "");
+}
+
+// Whether `text` contains every word of `words` (searchWords), ignoring case, in any order; true
+// for no words. The combo list and the filter popup's search match with it.
+function matchesWords(text, words) {
+	const t = (text || "").toLowerCase();
+	return words.every((w) => t.includes(w));
+}
+
+// The values a combo cell offers: the column's options in their order (none needed), then the
+// other distinct values of its data cells, sorted as text with numbers by value; blank and -
+// cells left out.
+function comboChoices(options, values) {
+	const seen = new Set();
+	const take = (list) => {
+		const out = [];
+		for (const raw of list || []) {
+			const v = (raw || "").trim();
+			if (!isBlankConfigCell(v) && !seen.has(v)) {
+				seen.add(v);
+				out.push(v);
+			}
+		}
+		return out;
+	};
+	const fixed = take(options);
+	const rest = take(values).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+	return fixed.concat(rest);
+}
+
+// The combo list open now ({ anchor, close }), so a second click on its cell closes it.
+let openCombo = null;
+
+// Opens the list of a combo cell below `anchor`: an input holding the cell's value `current`
+// (selected, so typing replaces it) and the choices. Until the first keystroke every choice is
+// listed with `current` highlighted; then only the choices containing every typed word
+// (matchesWords), the first one highlighted. Arrow up and down move the highlight; Enter writes the
+// highlighted value (the typed text when nothing matches), Shift+Enter the typed text as it is, a
+// click the clicked value; Escape or a click outside close without writing. write(value) runs only
+// for a value other than `current`.
+function openComboPopup(anchor, current, choices, write) {
+	if (openCombo) {
+		const again = openCombo.anchor === anchor;
+		openCombo.close();
+		if (again) {
+			return;
+		}
+	}
+	const doc = anchor.ownerDocument;
+	const win = doc.defaultView;
+	const popup = doc.createElement("div");
+	popup.className = "tf-combo-popup";
+	const input = popup.appendChild(doc.createElement("input"));
+	input.type = "text";
+	input.className = "tf-combo-input";
+	input.spellcheck = false;
+	input.value = current;
+	const list = popup.appendChild(doc.createElement("div"));
+	list.className = "tf-combo-list";
+	let typed = false;
+	let shown = choices;
+	let active = choices.indexOf(current);
+	let items = [];
+	const paint = () => {
+		shown = typed ? choices.filter((c) => matchesWords(c, searchWords(input.value))) : choices;
+		list.textContent = "";
+		items = shown.map((value, i) => {
+			const item = list.appendChild(doc.createElement("div"));
+			item.className = "tf-combo-item";
+			item.textContent = value;
+			if (value === current) {
+				item.classList.add("tf-combo-current");
+			}
+			item.addEventListener("mousedown", (evt) => {
+				evt.preventDefault(); // keep the focus in the input
+				commit(shown[i]);
+			});
+			return item;
+		});
+		if (shown.length === 0) {
+			const hint = list.appendChild(doc.createElement("div"));
+			hint.className = "tf-combo-hint";
+			hint.textContent = input.value.trim() === "" ? "No values yet" : "Enter writes the new value";
+		}
+		highlight();
+	};
+	const highlight = () => {
+		items.forEach((item, i) => item.classList.toggle("is-active", i === active));
+		if (items[active] && items[active].scrollIntoView) {
+			items[active].scrollIntoView({ block: "nearest" });
+		}
+	};
+	const close = () => {
+		doc.removeEventListener("mousedown", onOutside, true);
+		doc.removeEventListener("keydown", onKey, true);
+		popup.remove();
+		if (openCombo && openCombo.popup === popup) {
+			openCombo = null;
+		}
+	};
+	const commit = (value) => {
+		close();
+		const v = (value || "").trim();
+		if (v !== current) {
+			write(v);
+		}
+	};
+	const onOutside = (evt) => {
+		if (!popup.contains(evt.target) && !anchor.contains(evt.target)) {
+			close();
+		}
+	};
+	const onKey = (evt) => {
+		if (evt.key === "Escape") {
+			evt.preventDefault();
+			evt.stopPropagation();
+			close();
+		} else if (evt.target === input && evt.key === "Enter") {
+			evt.preventDefault();
+			evt.stopPropagation();
+			commit(evt.shiftKey || active < 0 ? input.value : shown[active]);
+		} else if (evt.target === input && (evt.key === "ArrowDown" || evt.key === "ArrowUp")) {
+			evt.preventDefault();
+			evt.stopPropagation();
+			if (shown.length > 0) {
+				const step = evt.key === "ArrowDown" ? 1 : -1;
+				active = active < 0 ? (step > 0 ? 0 : shown.length - 1) : (active + step + shown.length) % shown.length;
+				highlight();
+			}
+		}
+	};
+	input.addEventListener("input", () => {
+		typed = true;
+		active = 0;
+		paint();
+		if (shown.length === 0) {
+			active = -1;
+		}
+	});
+	paint();
+
+	doc.body.appendChild(popup);
+	const box = (anchor.closest("td") || anchor).getBoundingClientRect();
+	popup.style.minWidth = Math.max(160, Math.round(box.width)) + "px";
+	const width = popup.offsetWidth;
+	const height = popup.offsetHeight;
+	popup.style.left = Math.max(4, Math.min(box.left, win.innerWidth - width - 4)) + "px";
+	const below = box.bottom + 2;
+	popup.style.top = (below + height > win.innerHeight - 4 && box.top - height - 2 > 4 ? box.top - height - 2 : below) + "px";
+	doc.addEventListener("mousedown", onOutside, true);
+	doc.addEventListener("keydown", onKey, true);
+	openCombo = { anchor, popup, close };
+	input.focus();
+	input.select();
+	highlight();
+}
+
+// Draws a combo cell into td: its value (fill(span) puts it into the span) and a ▾; a click or
+// Enter, Space or Arrow down on it calls open(anchor), a click on a link in it follows the link.
+function renderComboCell(td, fill, open) {
+	const doc = td.ownerDocument || activeDocument;
+	const box = doc.createElement("span");
+	box.className = "tf-combo";
+	box.tabIndex = 0;
+	const text = box.appendChild(doc.createElement("span"));
+	text.className = "tf-combo-text";
+	fill(text);
+	const chevron = box.appendChild(doc.createElement("span"));
+	chevron.className = "tf-combo-chevron";
+	chevron.textContent = "▾";
+	td.textContent = "";
+	td.appendChild(box);
+	const start = (evt) => {
+		evt.preventDefault();
+		evt.stopPropagation();
+		open(box);
+	};
+	box.addEventListener("click", (evt) => {
+		if (evt.target.closest && evt.target.closest("a")) {
+			return;
+		}
+		start(evt);
+	});
+	box.addEventListener("keydown", (evt) => {
+		if (evt.key === "Enter" || evt.key === " " || evt.key === "ArrowDown") {
+			start(evt);
+		}
+	});
 }
 
 // The popup ticks after Invert Selection: on and off swap on the lines matching the search
@@ -2918,7 +3137,7 @@ function compareCellValues(a, b, col) {
 		if (ta !== null && tb !== null) return ta - tb;
 	}
 	if (type === "checkbox" && CHECKBOX_RE.test(a) && CHECKBOX_RE.test(b)) return isChecked(a) - isChecked(b);
-	if (type === "select" && col.options && col.options.length) {
+	if ((type === "select" || type === "combo") && col.options && col.options.length) {
 		const rank = (v) => (col.options.includes(v) ? col.options.indexOf(v) : col.options.length);
 		const diff = rank(a) - rank(b);
 		if (diff !== 0) return diff;
@@ -2981,7 +3200,8 @@ function renderCellMarkdown(td, text, md) {
 // `md` is { app, sourcePath, component } for Markdown rendering of text cells, or null.
 // `resolve()` gives the cell's current source range when a control writes back (the widget keeps
 // its DOM across edits, so the range seen at render time may have moved); without it, `cell`.
-function renderWidgetCell(td, col, cell, view, md, resolve = null) {
+// `valuesOf()` gives the column's data cell values for a combo cell's list.
+function renderWidgetCell(td, col, cell, view, md, resolve = null, valuesOf = null) {
 	const raw = unescapePipes((cell.text || "").trim());
 	const write = (value) => {
 		const target = resolve ? resolve() : cell;
@@ -3010,6 +3230,12 @@ function renderWidgetCell(td, col, cell, view, md, resolve = null) {
 			}
 			td.appendChild(select);
 			select.addEventListener("change", () => write(select.value));
+			break;
+		}
+		case "combo": {
+			renderComboCell(td, (text) => renderCellMarkdown(text, raw, md), (anchor) =>
+				openComboPopup(anchor, raw, comboChoices(col.options, valuesOf ? valuesOf() : [raw]), write)
+			);
 			break;
 		}
 		case "currency": {
@@ -3067,7 +3293,7 @@ function cellSourcePos(cell) {
 function clickedCellOf(evt) {
 	if (evt.button !== 0) return null;
 	const target = evt.target;
-	if (!target || !target.closest || target.closest("input, select, a, button")) return null;
+	if (!target || !target.closest || target.closest("input, select, a, button, .tf-combo")) return null;
 	const cell = target.closest("[" + ROW_ATTR + "]");
 	if (!cell) return null;
 	const row = Number(cell.getAttribute(ROW_ATTR));
@@ -3181,7 +3407,8 @@ function fillWidgetCell(wrap, view, td, k, colIndex, cell) {
 		return live ? live.cell : null;
 	};
 	if (col) {
-		renderWidgetCell(td, col, cell, view, md, resolve);
+		const valuesOf = () => wrap.tfWidget.data.rows.map((r) => unescapePipes(((r.cells[colIndex] || {}).text || "").trim()));
+		renderWidgetCell(td, col, cell, view, md, resolve, valuesOf);
 	} else {
 		renderCellMarkdown(td, unescapePipes((cell.text || "").trim()), md);
 	}
@@ -3556,7 +3783,7 @@ class SmartTableWidget extends WidgetType {
 		}
 		menu.addItem((i) => i.setTitle("Column: " + col.name).setDisabled(true));
 		menu.addSeparator();
-		const types = ["text", "box", "select", "date", "int", "float", "currency", "percentage", "timespan"];
+		const types = ["text", "box", "select", "combo", "date", "int", "float", "currency", "percentage", "timespan"];
 		for (const ty of types) {
 			menu.addItem((item) => {
 				item
@@ -4093,6 +4320,7 @@ function buildUsageMd(img) {
 	"- **text** — plain text.",
 	"- **box** (or **x**, **checkbox**) — stored as [x] or [ ], shown as a clickable box.",
 	"- **select** — a dropdown; the choices come from the column's options list.",
+	"- **combo** — pick a value already in the column (or an option) or type a new one; typed words narrow the list.",
 	"- **date** — stored as YYYY-MM-DD, shown in your local date style.",
 	"- **currency** — a plain number (e.g. 1200.00); the symbol comes from options (e.g. EUR), none without one.",
 	"- **int** — a whole number, shown with thousands separators, right-aligned, sorted by value.",
@@ -4160,12 +4388,12 @@ const SKILL_TEXT = [
 	"    | -      | __Done   | -      | -          | -     |",
 	"    | ...    | ...      | ...    | ...        | ...   |",
 	"",
-	"- Type row: the config row of type names, one per column: text, box, select, date, int, float,",
+	"- Type row: the config row of type names, one per column: text, box, select, combo, date, int, float,",
 	"  currency, percentage, timespan. Short names: x for box, % for percentage, time for timespan",
 	"  (the plugin writes these: __x, __%, __time). An empty cell means text, a lone __ means box;",
 	"  checkbox is an alias of box, duration of timespan.",
 	"- Option rows: the other config rows, one option per row and column. For select, the allowed",
-	"  values; for currency, a single ISO currency code such as USD; for float, optionally one digit,",
+	"  values; for combo, optional suggestions listed first (any value is allowed); for currency, a single ISO currency code such as USD; for float, optionally one digit,",
 	"  the decimal places shown (e.g. __2). Write a single - in a cell",
 	"  without an option, so an ascending sort keeps the option rows right below the type row",
 	"  (older tables leave such cells empty). Write a | inside an option as \\|.",
@@ -4211,7 +4439,8 @@ const SKILL_TEXT = [
 	"READING A TABLE",
 	"Read the config rows to learn each column's type, then interpret the data cells: [x] means",
 	"done/true, a currency number is money in that column's currency, 60% means sixty percent, a",
-	"select value is one of the allowed options. Use these meanings to summarize, filter, or answer.",
+	"select value is one of the allowed options, a combo value is free text that usually repeats",
+	"values already in its column. Use these meanings to summarize, filter, or answer.",
 	"",
 	"CREATING OR EDITING A TABLE",
 	"- Create: write the header row, ---, the __type row, any __option rows, then the data rows,",
