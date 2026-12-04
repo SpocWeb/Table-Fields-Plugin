@@ -170,6 +170,14 @@ immediately, leave the note and open it again to refresh the rendered dropdown.
 
 That's it. Click your checkboxes and dropdowns; everything saves back into the note automatically.
 
+## Insert table starts from your own typed table
+
+While **Settings → Table Fields → Options → Insert table template** names a note (default `_Templates/Table-Rows.md`),
+Obsidian's **Insert table** command inserts that note's text at the cursor instead of its empty table,
+on lines of its own and without the note's front matter.
+Keep a table there with a type row and every `__` row you use, and each new table starts typed.
+A missing note inserts Obsidian's table and says so; an empty setting, or turning the plugin off, gives Obsidian's command back.
+
 ## Each field type keeps one kind of value tidy
 
 - **Checkbox columns** — turn a column of `done / not done` into clickable boxes.

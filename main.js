@@ -47,7 +47,9 @@ const { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } = require(
 // stickyHeader: every smart table's header is sticky (else only tables with `__f`); stickyMode
 // "pane" (a tall table scrolls in its own pane) or "pinned" (the header moves along the note);
 // paneMaxHeight: a pane's height in % of the window (plan table-sticky-rows-columns, SP7).
-const DEFAULT_SETTINGS = { tabPadding: false, filterMaxValues: 25, stickyHeader: true, stickyMode: "pane", paneMaxHeight: 80 };
+// insertTableTemplate: vault path of a note whose text Obsidian's "Insert table" command inserts
+// instead of its empty table; "" leaves the command as it is.
+const DEFAULT_SETTINGS = { tabPadding: false, filterMaxValues: 25, stickyHeader: true, stickyMode: "pane", paneMaxHeight: 80, insertTableTemplate: "_Templates/Table-Rows.md" };
 
 // The settings the editor extensions read; the plugin copies its loaded settings in here.
 const activeSettings = Object.assign({}, DEFAULT_SETTINGS);
@@ -1818,6 +1820,50 @@ function formatTimespanCell(raw) {
 	return s === null ? null : formatTimespan(s);
 }
 
+/* ------------------------- Insert table override ------------------------- */
+
+// The text to insert for a template note at a cursor whose line holds `lineText` before the cursor
+// and `lineRest` after it: front matter dropped, the table on lines of its own, so a blank line
+// separates it from text before and after it (Obsidian renders no table glued to a paragraph).
+function insertTableText(template, lineText, lineRest) {
+	let body = template.replace(/\r\n/g, "\n");
+	const fm = /^---\n[\s\S]*?\n---\n/.exec(body);
+	if (fm) body = body.slice(fm[0].length);
+	body = body.replace(/^\n+/, "").replace(/\s+$/, "");
+	const before = lineText.trim() === "" ? "" : "\n\n";
+	const after = lineRest.trim() === "" ? "\n" : "\n\n";
+	return before + body + after;
+}
+
+// Replaces the run of an Obsidian command (`app.commands.commands[id]`) by `run(editor, view, original)`,
+// where `original(editor, view)` runs the command as it was. Returns a function that restores it.
+// Only the editor callbacks are touched; a command without one is left alone (restore is a no-op).
+function overrideCommand(cmd, run) {
+	if (!cmd || (typeof cmd.editorCallback !== "function" && typeof cmd.editorCheckCallback !== "function")) {
+		return () => {};
+	}
+	const saved = { editorCallback: cmd.editorCallback, editorCheckCallback: cmd.editorCheckCallback };
+	const original = (editor, view) => {
+		if (typeof saved.editorCheckCallback === "function") return saved.editorCheckCallback.call(cmd, false, editor, view);
+		return saved.editorCallback.call(cmd, editor, view);
+	};
+	if (typeof saved.editorCheckCallback === "function") {
+		cmd.editorCheckCallback = (checking, editor, view) => {
+			if (checking) return saved.editorCheckCallback.call(cmd, true, editor, view);
+			run(editor, view, original);
+			return true;
+		};
+	} else {
+		cmd.editorCallback = (editor, view) => run(editor, view, original);
+	}
+	return () => {
+		cmd.editorCallback = saved.editorCallback;
+		cmd.editorCheckCallback = saved.editorCheckCallback;
+		if (saved.editorCallback === undefined) delete cmd.editorCallback;
+		if (saved.editorCheckCallback === undefined) delete cmd.editorCheckCallback;
+	};
+}
+
 /* ------------------------------ the plugin ------------------------------ */
 
 module.exports = class MarkdownSmartTablesPlugin extends Plugin {
@@ -1840,6 +1886,14 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 			editorCallback: (editor) => this.markTableAsSmart(editor),
 		});
 
+		// Obsidian's "Insert table" inserts the template note named by insertTableTemplate (once the
+		// core commands exist); restored on unload.
+		this.app.workspace.onLayoutReady(() => {
+			const cmd = this.app.commands && this.app.commands.commands && this.app.commands.commands["editor:insert-table"];
+			this.restoreInsertTable = overrideCommand(cmd, (editor, view, original) => this.insertTemplateTable(editor, view, original));
+			if (!cmd) console.log("[table-fields] editor:insert-table not found, Insert table not overridden");
+		});
+
 		// Settings tab: Usage guide + copy-pasteable AI skill (two sub-tabs).
 		this.addSettingTab(new TableFieldsSettingTab(this.app, this));
 
@@ -1851,7 +1905,28 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 			openFilter.close(); // an open filter popup would stay in the page without its listeners
 		}
 		unstickAll();
+		if (this.restoreInsertTable) this.restoreInsertTable();
 		console.log("[table-fields] unloaded");
+	}
+
+	// Insert table: the template note's text at the cursor; without a setting or note, Obsidian's own table.
+	async insertTemplateTable(editor, view, original) {
+		const path = (this.settings.insertTableTemplate || "").trim();
+		if (path === "") {
+			original(editor, view);
+			return;
+		}
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!file || !("extension" in file)) {
+			new Notice("Table Fields: Insert table template " + path + " not found, inserted Obsidian's empty table");
+			original(editor, view);
+			return;
+		}
+		const template = await this.app.vault.cachedRead(file);
+		const cursor = editor.getCursor("from");
+		const line = editor.getLine(cursor.line);
+		const rest = line.slice(editor.getCursor("to").line === cursor.line ? editor.getCursor("to").ch : line.length);
+		editor.replaceSelection(insertTableText(template, line.slice(0, cursor.ch), rest));
 	}
 
 	async saveSettings() {
@@ -4175,6 +4250,22 @@ class TableFieldsSettingTab extends PluginSettingTab {
 	}
 
 	renderOptions(el) {
+		new Setting(el)
+			.setName("Insert table template")
+			.setDesc(
+				"Vault path of a note whose text Obsidian's Insert table command inserts instead of its empty " +
+				"table, for example a table with a type row and every __ row. Front matter is dropped. Empty: " +
+				"Insert table works as without Table Fields. A missing note inserts Obsidian's table and says so."
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder("_Templates/Table-Rows.md")
+					.setValue(this.plugin.settings.insertTableTemplate || "")
+					.onChange(async (value) => {
+						this.plugin.settings.insertTableTemplate = value.trim();
+						await this.plugin.saveSettings();
+					})
+			);
 		new Setting(el)
 			.setName("Save space using Tabs")
 			.setDesc(
