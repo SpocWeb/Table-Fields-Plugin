@@ -113,12 +113,12 @@ Obsidian was started again 2026-12-06 18:52 with `--remote-debugging-port=9222` 
   "2 duplicate keys (Code, Date)" with rows 1, 4 and 2, 3, unique keys give no notice and no marks, LP header menu
   "Primary key: add as column 3" (real click), Reading view marks of a 3-column duplicate, RV menu "Remove primary key" (real click) removes the row.
   README tables of the new section not padded with `bse md-pad-tables --tabs` (precedent above: it would re-pad the older README tables).
-  Not yet redeployed into the 24 vaults (`Deploy-TableFields.ps1`); TestVault has it through its junction.
+  Redeployed 2026-12-06 19:01 from `016528e` into 24 vaults (0 not verified, 0 kept); TestVault has it through its junction.
 
 ## Next
 
 0c. (50%) Primary key runs two and three: the next two real uses (a `__k:` table edited by hand and left, a key set from the header menu),
-   recorded here with date and result; any error restarts at run one. Redeploy first.
+   recorded here with date and result; any error restarts at run one.
 
 0b. (50%) Json, object and list runs two and three: the next two real uses (a typed list or an object column in a note),
    recorded here with date and result; any error restarts at run one.
