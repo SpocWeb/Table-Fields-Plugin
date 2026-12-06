@@ -259,6 +259,7 @@ Sort by several columns like Excel's **Sort by** and **Then by** levels:
 
 | Click | Sort keys after it |
 | --- | --- |
+| __text | __text |
 | **Ascending** on Owner | Owner ↑ |
 | **Shift**- or **Ctrl**-click **Descending** on Hours | Owner ↑, then Hours ↓ |
 | **Shift**- or **Ctrl**-click **Ascending** on Date | Owner ↑, then Hours ↓, then Date ↑ |
@@ -295,6 +296,7 @@ After you add rows or change values by hand, the table is sorted again by its `_
 
 | Where | When |
 | --- | --- |
+| __text | __text |
 | Automatically | once the cursor leaves the edited table (source mode, Live Preview, Obsidian's table editor) |
 | Command **Table Fields: Re-apply sort in this note** | every table with `__o:` cells in the note, in any view; bind a hotkey in **Settings → Hotkeys** |
 | Header right-click menu **Re-apply sort (Owner ↑, Hours ↓)** | this table, Live Preview and Reading view |

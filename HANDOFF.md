@@ -1,6 +1,6 @@
 # Handoff
 
-State 2026-12-06, branch `type-rows` (remote `originMH`), last code commit 8ab1503 (json, object and list columns), working tree clean.
+State 2026-12-06, branch `type-rows` (remote `originMH`), last code commit 8ab1503 (json, object and list columns); README type rows and this file uncommitted (2026-12-06 14:10, commit waits for the user).
 Plans, decisions and verification steps live in the AI root (kept out of this repo so they do not travel upstream; drop this file before a PR):
 `skills/ByteSafeEdit/plans/table-column-filters.md` (status `verifying`, run one passed) with `DECISIONS.md#table-column-filters` (CF1-CF31),
 `skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` (status `verifying`) with `DECISIONS.md#table-sticky-rows-columns` (SP1-SP10);
@@ -9,12 +9,13 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
 Obsidian was started 2026-12-06 13:50 with `--remote-debugging-port=9222` (TestVault open), so the CDP probes connect until it is restarted.
 
-## Open questions to the user (asked 2026-12-06, not answered)
+## Answered questions (2026-12-06)
 
-- TestVault holds `review-syntax-sample 1.md`, probably an accidental duplicate of `review-syntax-sample.md`: delete it in one commit, or keep it.
-- Markdown rule 6.4 ([L28](../../../_/_AI/skills/ByteSafeEdit/plans/DECISIONS.md#L28)) wants a `__` type row in every table written or edited:
-  the two older tables in README "## Column sorting" (Click table, `__o:` example) have none; the new "List columns" table has one.
-  Add type rows to the two older tables, or leave them (GitHub shows the type row as an ordinary row).
+- TestVault `review-syntax-sample 1.md` is no plain duplicate: it holds the user's 2026-12-01 13:11 test edits
+  (a `?@ai` question on "comment", an accepted substitution `2021`). User's choice: keep both.
+- README "## Column sorting": the Click and the Where/When tables got `| __text | __text |` type rows (user's choice, rule 6.4,
+  [L28](../../../_/_AI/skills/ByteSafeEdit/plans/DECISIONS.md#L28)); not padded with `bse md-pad-tables --tabs`,
+  which would also re-pad the two older typed README tables. Uncommitted until the user says so.
 
 ## Intent (user's words)
 
@@ -67,7 +68,11 @@ Obsidian was started 2026-12-06 13:50 with `--remote-debugging-port=9222` (TestV
 
 - Combo column (`__combo`, 2026-12-04, decisions CB1-CB4 in the AI root `skills/ByteSafeEdit/plans/DECISIONS.md#combo-column`):
   `comboChoices`, `openComboPopup`, `renderComboCell`, both cell renderers, `.tf-combo*` styles; the filter popup search matches every word.
-  `npm test` 241 passed. Not yet seen in Obsidian: TestVault sample section 9 "Combo" waits for run one.
+  `npm test` 241 passed. Run one passed 2026-12-06 by CDP probe `obsidian-cdp-combo.js` (AI root probes, `-Clicks 13`,
+  note `TestVault/Table-Fields-Combo-Probe.md`, the table of sample section 9): 13 of 13 steps, real clicks open the cells.
+  Live Preview: list order (CB1), `ber ma` keeps Berta Mahler and Max Berger, arrows, Enter, Shift+Enter, Escape, a click on an item,
+  Enter on a new value, a click outside; Reading view: Enter, Shift+Enter, Escape, a click on an item. Only the target cells changed.
+  Insert table (`obsidian-cdp-insert-table.js`) inserts `_Templates/Table-Rows.md` with Combo, Json, Object and List columns, all rendered.
 - Templates: master copies in `templates/` (IT19); `Deploy-TableFields.ps1` now also copies them (IT17, IT21, IT23).
   Deployed 2026-12-04 22:43 from `17c1704` into 24 vaults, `D:\_\_AI` included (user's call), 0 not verified, 0 `KEPT`.
 - Multi-sort and re-apply sort (2026-12-06, decisions CF30, CF31 in the AI root `skills/ByteSafeEdit/plans/DECISIONS.md#table-column-filters`):
@@ -100,8 +105,8 @@ Obsidian was started 2026-12-06 13:50 with `--remote-debugging-port=9222` (TestV
 0a. (50%) Multi-sort and re-apply sort runs two and three: the next two real uses (a Shift-click sort, a row added and the table left),
    recorded here with date and result; any error restarts at run one.
 
-0. (100%) Run one of the combo column: TestVault section 9 in Live Preview and Reading view (type `ber ma`, Enter, Shift+Enter, Esc, a click);
-   then Insert table in TestVault shows the Combo column.
+0. (50%) Combo column runs two and three: the next two real uses (a `__combo` column in a note, a value picked and a new one typed),
+   recorded here with date and result; run one passed 2026-12-06.
 
 1. (100%) The user's run one of the sticky panes in TestVault: plan table-sticky-rows-columns "Verification" steps 1-6,
    sample sections 6 and 8, Live Preview, Reading view and Obsidian's table editor, in both sticky modes (Settings, Options tab).
