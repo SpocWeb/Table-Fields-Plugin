@@ -220,24 +220,89 @@ the Table Fields syntax and can read, create, and edit your tables for you.
 
 ![The AI skill tab in Table Fields settings, with a Copy to clipboard button and the ready-made prompt.](assets/readme/06-ai-skill-in-settings.png)
 
-## Filters hide rows like Excel column filters and stay in the table
+## Column sorting 
 
-Every header cell has a small funnel.
+**Ascending** and **Descending** in a column's funnel popup (see the filters below),
+or **Sort ascending** and **Sort descending** in a header's right-click menu in Live Preview,
+sort the table by the column at once (the popup closes, its ticks are not applied).
+The type, option and filter rows stay on top, empty cells go last in both directions.
+
+Sort by several columns like Excel's **Sort by** and **Then by** levels:
+
+| Click | Sort keys after it |
+| --- | --- |
+| **Ascending** on Owner | Owner ↑ |
+| **Shift**- or **Ctrl**-click **Descending** on Hours | Owner ↑, then Hours ↓ |
+| **Shift**- or **Ctrl**-click **Ascending** on Date | Owner ↑, then Hours ↓, then Date ↑ |
+| **Shift**- or **Ctrl**-click **Ascending** on Hours | Owner ↑, then Hours ↑, then Date ↑ |
+| **Ascending** on Task, no key held | Task ↑ (a new sort) |
+
+- A **plain click drops the earlier levels** and sorts by that column alone.
+- **Shift**-click or **Ctrl**-click (**Cmd**-click on macOS) adds the column as the **next, lower level**.
+  On a column that is a level already, it **changes that level's direction**.
+- The table is sorted by all levels at once: Hours decides only between rows with the same Owner, and so on.
+- While a table has sort levels, each level's header shows an arrow, with its number from 2 levels on (`Owner ↑1`, `Hours ↓2`).
+
+The levels are written into the table as `__o:` cells in a config row, like the filter cells,
+so the arrows and the next **Shift**-click still know them when you reopen the note, on any device:
+
+    | Task   | Owner    | Hours   |
+    | ------ | -------- | ------: |
+    | __text | __select | __float |
+    | -      | __o:1    | __o:2d  |
+    | Spec   | Anna     | 8       |
+    | Review | Anna     | 3       |
+    | Tests  | Ben      | 5       |
+
+- `__o:<level>` sorts ascending, `__o:<level>d` descending; level 1 is **Sort by**, 2 the first **Then by**, and so on.
+  The long name `__order:` is read too.
+- A sort cell goes into the first config row with a free cell in its column, beside filter or freeze cells,
+  else into a new row after the config rows.
+  A plain click replaces all `__o:` cells by the new one.
+- The cells only record the levels; delete them to drop the levels.
+
+### Re-apply sort after editing the table
+
+After you add rows or change values by hand, the table is sorted again by its `__o:` levels:
+
+| Where | When |
+| --- | --- |
+| Automatically | once the cursor leaves the edited table (source mode, Live Preview, Obsidian's table editor) |
+| Command **Table Fields: Re-apply sort in this note** | every table with `__o:` cells in the note, in any view; bind a hotkey in **Settings → Hotkeys** |
+| Header right-click menu **Re-apply sort (Owner ↑, Hours ↓)** | this table, Live Preview and Reading view |
+| **Re-apply** in the funnel popup, beside **Ascending** and **Descending** | this table, while it has `__o:` cells |
+
+- Re-applying only reorders the rows; the `__o:` cells, the config rows and everything outside the table stay.
+  **Ctrl+Z** undoes an automatic re-sort.
+- Ticks and dropdown choices made in the rendered table do not re-sort it, as in Excel; use one of the commands above.
+- Turn the automatic re-sort off in **Settings → Table Fields → Re-sort after editing**.
+- Filters need no re-apply: the `__h:` and `__s:` cells are evaluated every time the table is shown,
+  so a row you add is hidden or shown at once.
+
+#### Sorts are stable 
+
+Sorting keeps the order of equal values, 
+so **you can also sort by several columns** without holding a key:
+sort by the **least important column first** and by the most important last.
+To sort by Owner and, within each owner, by Hours: sort by Hours, then by Owner.
+
+
+## Column Filters __h hide and __s show rows 
+
+Every Column header cell has a small funnel.
+Similar to Excel column filters these are stored in the table.
+
 Click it to open the column's filter: **Ascending** and **Descending**, a search box, **(Select all)**,
 one line per value with how often it occurs, and **Invert**, **OK** and **Cancel**.
+
 Untick the values to hide and press **OK**:
 those rows disappear, the funnel turns to the accent color,
 and a line under the table says how many rows are shown (`300 of 400 rows`).
+
 **Invert** swaps ticked and unticked lines (only those matching the search).
 To remove a filter, tick **(Select all)** and press **OK**.
 A value's line counts only the rows the other columns' filters show, as in Excel.
 Filters work in Live Preview and in Reading view.
-
-**Ascending** and **Descending** sort the table by the column at once (the popup closes, its ticks are not applied).
-The type, option and filter rows stay on top, empty cells go last.
-Sorting keeps the order of equal values, so you can sort by several columns:
-sort by the least important column first and by the most important last.
-To sort by Owner and, within each owner, by Hours: sort by Hours, then by Owner.
 
 The filter is written into the table itself, as config rows like the option rows,
 so it applies again when you reopen the note, on any device:

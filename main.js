@@ -49,7 +49,9 @@ const { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } = require(
 // paneMaxHeight: a pane's height in % of the window (plan table-sticky-rows-columns, SP7).
 // insertTableTemplate: vault path of a note whose text Obsidian's "Insert table" command inserts
 // instead of its empty table; "" leaves the command as it is.
-const DEFAULT_SETTINGS = { tabPadding: false, filterMaxValues: 25, stickyHeader: true, stickyMode: "pane", paneMaxHeight: 80, insertTableTemplate: "_Templates/Table-Rows.md" };
+// autoResort: a table with `__o:` sort levels edited by hand is sorted again once the cursor and
+// the focus have left it (CF31).
+const DEFAULT_SETTINGS = { tabPadding: false, filterMaxValues: 25, stickyHeader: true, stickyMode: "pane", paneMaxHeight: 80, insertTableTemplate: "_Templates/Table-Rows.md", autoResort: true };
 
 // The settings the editor extensions read; the plugin copies its loaded settings in here.
 const activeSettings = Object.assign({}, DEFAULT_SETTINGS);
@@ -184,9 +186,14 @@ function isTypeCells(cells) {
 }
 
 // A keyed config row cell without its mark: `unit:ms`, `scale:1000`, or a filter cell `h:<token>`,
-// `s:<token>` (`hide:` / `show:` the long names; a space after the colon is read), or the freeze
-// cell `f:<rows>` (plan table-sticky-rows-columns, SP5).
-const KEYED_CELL_RE = /^(unit|scale|hide|show|h|s|f):(.*)$/i;
+// `s:<token>` (`hide:` / `show:` the long names; a space after the colon is read), the freeze
+// cell `f:<rows>` (plan table-sticky-rows-columns, SP5), or a sort cell `o:<level>` / `o:<level>d`
+// (`order:` the long name; CF30).
+const KEYED_CELL_RE = /^(unit|scale|hide|show|h|s|f|order|o):(.*)$/i;
+
+// The value of a sort cell without key: the level (1 = Sort by, 2 = first Then by, ...) and an
+// optional a (ascending, the default) or d (descending).
+const SORT_CELL_RE = /^(\d+)\s*([ad]?)$/i;
 
 // The filter of a keyed cell without its mark: "hide", "show", or null for another key.
 function filterKeyOf(key) {
@@ -205,9 +212,10 @@ function withFilterFields(col) {
 
 // The column config from the header row, the type cells, the option rows' cells and the keyed
 // rows' cells (`unit:<u>`, `scale:<number>`; one config row per key; `h:` / `s:` filter tokens;
-// `f:<rows>` the freeze, see withFreeze).
+// `f:<rows>` the freeze, see withFreeze; `o:<level>[d]` the sort keys, see withSort).
 function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 	let freeze = null;
+	const sortCells = [];
 	const cols = headerCells.map((name, i) => withFilterFields({
 		name: unescapePipes(name),
 		type: fieldType(typeCells[i]) || "text",
@@ -235,6 +243,11 @@ function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 				}
 			} else if (m[1].toLowerCase() === "f") {
 				freeze = { cols: i + 1, rows: /^\d+$/.test(value) ? Number(value) : 0 }; // the last one wins
+			} else if (m[1].toLowerCase() === "o" || m[1].toLowerCase() === "order") {
+				const s = SORT_CELL_RE.exec(value);
+				if (s) {
+					sortCells.push({ col: i, level: Number(s[1]), descending: s[2].toLowerCase() === "d" });
+				}
 			} else if (m[1].toLowerCase() === "unit") {
 				cols[i].unit = value === "" ? null : value;
 			} else {
@@ -242,7 +255,7 @@ function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 			}
 		});
 	}
-	return withFreeze({ id: null, version: "1", cols }, freeze);
+	return withSort(withFreeze({ id: null, version: "1", cols }, freeze), sortKeysOf(sortCells));
 }
 
 // Gives a config its freeze: { cols, rows } from the table's `__f:<rows>` cell (the columns through
@@ -251,6 +264,24 @@ function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 function withFreeze(config, freeze) {
 	Object.defineProperty(config, "freeze", { value: freeze, writable: true, enumerable: false, configurable: true });
 	return config;
+}
+
+// Gives a config its sort keys: [{ col, descending }], highest priority first, from the table's
+// `__o:` cells (CF30), [] without any. Table state like freeze: not enumerable.
+function withSort(config, keys) {
+	Object.defineProperty(config, "sort", { value: keys || [], writable: true, enumerable: false, configurable: true });
+	return config;
+}
+
+// The sort keys of the `__o:` cells found ({ col, level, descending }): ordered by level, then by
+// column; a column counts once (its lowest level).
+function sortKeysOf(cells) {
+	const seen = new Set();
+	return cells
+		.slice()
+		.sort((a, b) => a.level - b.level || a.col - b.col)
+		.filter((c) => !seen.has(c.col) && seen.add(c.col))
+		.map((c) => ({ col: c.col, descending: c.descending }));
 }
 
 // A scale cell as a number, or null when empty or not a finite number.
@@ -308,13 +339,24 @@ function frozenBodyCount(isConfig, rows) {
 	return isConfig.length;
 }
 
-// Whether a config row cell (as written, with its mark) is the freeze cell `__f:<rows>`.
-function isFreezeCell(c) {
+// The key of a keyed config row cell as written (with its mark), lower case, or null.
+function keyedCellKey(c) {
 	if (!c.startsWith(CONFIG_MARK)) {
-		return false;
+		return null;
 	}
 	const m = KEYED_CELL_RE.exec(c.slice(CONFIG_MARK.length).trim());
-	return m !== null && m[1].toLowerCase() === "f";
+	return m === null ? null : m[1].toLowerCase();
+}
+
+// Whether a config row cell (as written, with its mark) is the freeze cell `__f:<rows>`.
+function isFreezeCell(c) {
+	return keyedCellKey(c) === "f";
+}
+
+// Whether a config row cell (as written, with its mark) is a sort cell `__o:<level>[d]` (CF30).
+function isSortCell(c) {
+	const key = keyedCellKey(c);
+	return key === "o" || key === "order";
 }
 
 // The document lines with the freeze of table t set: every `__f:` cell becomes `-`, then, unless col
@@ -322,6 +364,23 @@ function isFreezeCell(c) {
 // into a new keyed row after the last config row (after the --- row when there is none); a keyed
 // row left with only blank cells is removed (as withFilterRows does).
 function withFreezeCell(lines, t, col, rows) {
+	const place = col !== null && col >= 0 ? [{ col, text: CONFIG_MARK + "f:" + Math.max(0, Math.floor(rows) || 0) }] : [];
+	return withKeyedCells(lines, t, isFreezeCell, place);
+}
+
+// The document lines with the sort keys of table t set (CF30): every `__o:` cell becomes `-`, then
+// each key goes in as `__o:<level>` (ascending) or `__o:<level>d` (descending), placed as
+// withFreezeCell places its cell.
+function withSortCells(lines, t, keys) {
+	const place = (keys || []).map((k, i) => ({ col: k.col, text: CONFIG_MARK + "o:" + (i + 1) + (k.descending ? "d" : "") }));
+	return withKeyedCells(lines, t, isSortCell, place);
+}
+
+// The document lines with the keyed cells of table t that isOld(cell) finds set to `-`, then each
+// of `place` ({ col, text }) written into column col of the first keyed row whose cell there is
+// blank, or into a new keyed row after the last config row (after the --- row when there is none);
+// a keyed row left with only blank cells is removed (as withFilterRows does).
+function withKeyedCells(lines, t, isOld, place) {
 	const width = splitRowCells(lines[t.headerLine]).length;
 	const configLines = new Set(t.configLines || []);
 	const body = [];
@@ -334,13 +393,13 @@ function withFreezeCell(lines, t, col, rows) {
 			continue;
 		}
 		row.cells.forEach((c, i) => {
-			if (isFreezeCell(c)) {
+			if (isOld(c)) {
 				row.cells[i] = NO_OPTION;
 				row.changed = true;
 			}
 		});
 	}
-	if (col !== null && col >= 0) {
+	for (const { col, text } of place) {
 		let row = body.find((r) => r.keyed && isBlankConfigCell(r.cells[col] || ""));
 		if (!row) {
 			let lastConfig = -1;
@@ -355,7 +414,7 @@ function withFreezeCell(lines, t, col, rows) {
 		while (row.cells.length <= col) {
 			row.cells.push(NO_OPTION);
 		}
-		row.cells[col] = CONFIG_MARK + "f:" + Math.max(0, Math.floor(rows) || 0);
+		row.cells[col] = text;
 		row.changed = true;
 	}
 	const out = body
@@ -1502,6 +1561,7 @@ function resolveTableConfig(lines, headerLine, lastRowLine) {
 			});
 		}
 		withFreeze(comment.config, configLines.length > 0 ? keyed.config.freeze : null);
+		withSort(comment.config, configLines.length > 0 ? keyed.config.sort : []);
 		return { config: comment.config, configLines, typeLine: null, marked: false, comment, meta: null };
 	}
 	return null;
@@ -1893,12 +1953,22 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		// that replaces the table's source lines with our own interactive table widget.
 		// Highest precedence: Obsidian's own table widget replaces the same lines, and for
 		// replace decorations on the same range the higher-precedence source wins.
-		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin, filterRangeFixPlugin, nativePanesPlugin]);
+		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin, resortOnLeavePlugin, filterRangeFixPlugin, nativePanesPlugin]);
 
 		this.addCommand({
 			id: "mark-as-table-fields",
 			name: "Mark table under cursor as Table Fields",
 			editorCallback: (editor) => this.markTableAsSmart(editor),
+		});
+		this.addCommand({
+			id: "reapply-sort",
+			name: "Re-apply sort in this note",
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+				if (!view || !view.file) return false;
+				if (!checking) this.resortNote(view);
+				return true;
+			},
 		});
 
 		// Obsidian's "Insert table" inserts the template note named by insertTableTemplate (once the
@@ -1992,12 +2062,22 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 					});
 				});
 				decorateHeaderCells(table, config);
-				Array.from(table.querySelectorAll("thead th")).forEach((th, colIndex) => {
+				const headerCells = Array.from(table.querySelectorAll("thead th"));
+				headerCells.forEach((th, colIndex) => {
 					if (config.cols[colIndex]) {
 						addFunnel(th, config.cols[colIndex], (funnel) => this.openReadingFilter(el, ctx, colIndex, funnel));
 						th.addEventListener("contextmenu", (evt) => {
 							evt.preventDefault();
 							const menu = new Menu();
+							if (config.sort && config.sort.length > 0) {
+								menu.addItem((item) =>
+									item
+										.setTitle("Re-apply sort (" + sortLevelsText(config.cols, config.sort) + ")")
+										.setIcon("refresh-cw")
+										.onClick(() => this.writeReadingTable(el, ctx, (all, now) => linesResorted(all, now, activeSettings.tabPadding)))
+								);
+								menu.addSeparator();
+							}
 							addFreezeItems(menu, colIndex, config.freeze, (c, n) =>
 								this.writeReadingTable(el, ctx, (all, now) => linesWithFreeze(all, now, c, n, activeSettings.tabPadding))
 							);
@@ -2005,6 +2085,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 						});
 					}
 				});
+				showSortMarks(headerCells, config.sort);
 				if (table.parentElement) {
 					showFilterCount(table.parentElement, table, visible);
 				}
@@ -2077,8 +2158,45 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 			t,
 			colIndex,
 			(result) => this.writeReadingTable(el, ctx, (all, now) => linesWithFilter(all, now, colIndex, result, activeSettings.tabPadding)),
-			(descending) => this.writeReadingTable(el, ctx, (all, now) => linesSorted(all, now, colIndex, descending, activeSettings.tabPadding))
+			(descending, extend) =>
+				this.writeReadingTable(el, ctx, (all, now) => linesSortedBy(all, now, colIndex, descending, extend, activeSettings.tabPadding)),
+			() => this.writeReadingTable(el, ctx, (all, now) => linesResorted(all, now, activeSettings.tabPadding))
 		);
+	}
+
+	// Command "Re-apply sort in this note" (CF31): every table with `__o:` levels in the note of `view`
+	// is sorted again (resortTables), through the editor in source or Live Preview mode (one change,
+	// TF_WRITE, so tab padding applies), else vault.process in Reading view (CF24). Says how many moved.
+	resortNote(view) {
+		const report = (r) => {
+			new Notice(
+				r.sorted === 0
+					? "Table Fields: no sorted table in this note (sort one by a column first)."
+					: "Table Fields: re-sorted " + r.resorted + " of " + r.sorted + " sorted table" + (r.sorted === 1 ? "" : "s") +
+					  (r.resorted < r.sorted ? " (the rest were in order)." : ".")
+			);
+		};
+		const editor = typeof view.getMode === "function" && view.getMode() === "preview" ? null : view.editor;
+		if (editor) {
+			const text = editor.getValue();
+			const lines = text.split("\n");
+			const r = resortTables(lines, findSmartTables(text), false);
+			if (r.changed.length > 0) {
+				editor.transaction({
+					changes: r.changed.map((ln) => ({ from: { line: ln, ch: 0 }, to: { line: ln, ch: lines[ln].length }, text: r.lines[ln] })),
+				});
+			}
+			report(r);
+			return;
+		}
+		let result = null;
+		this.app.vault
+			.process(view.file, (data) => {
+				const lines = data.split("\n");
+				result = resortTables(lines, findSmartTables(data), activeSettings.tabPadding);
+				return result.changed.length > 0 ? result.lines.join("\n") : data;
+			})
+			.then(() => result && report(result));
 	}
 
 	// Reading view: rewrites the table of section el by change(lines, t) (linesWithFilter or
@@ -2423,12 +2541,13 @@ function showFilterCount(host, table, visible) {
 let openFilter = null;
 
 // Opens the filter popup of column colIndex of table t (in the document lines `lines`) below the
-// funnel `anchor`: a sort row (ascending, descending: sort(descending) at once and close, ticks
-// dropped, CF26), search box, (Select all) for the lines matching the search, one line per
+// funnel `anchor`: a sort row (ascending, descending: sort(descending, extend) at once and close,
+// ticks dropped, CF26; extend for a Shift- or Ctrl-click, a "Then by" level, CF30), search box, (Select all) for the lines matching the search, one line per
 // filterLines entry with its tick (on, off, mixed) and count, Invert (CF27), OK and Cancel. Lines
 // come from the rows the other columns' filters show (CF9). OK calls apply({ hide, show }) with
 // filterAfterOk's tokens; Escape or a click outside closes it like Cancel.
-function openFilterPopup(anchor, lines, t, colIndex, apply, sort) {
+// While the table has `__o:` levels, a third button Re-apply calls resort() (CF31).
+function openFilterPopup(anchor, lines, t, colIndex, apply, sort, resort) {
 	if (openFilter) {
 		openFilter.close();
 	}
@@ -2448,6 +2567,7 @@ function openFilterPopup(anchor, lines, t, colIndex, apply, sort) {
 	for (const [descending, icon, text] of [[false, "arrow-up-narrow-wide", "Ascending"], [true, "arrow-down-wide-narrow", "Descending"]]) {
 		const b = sortRow.appendChild(doc.createElement("button"));
 		b.setAttribute("aria-label", "Sort " + text.toLowerCase());
+		b.setAttribute("title", "Sort by this column only\nShift- or Ctrl-click: then by this column");
 		const i = b.appendChild(doc.createElement("span"));
 		i.className = "tf-filter-sort-icon";
 		try {
@@ -2459,7 +2579,25 @@ function openFilterPopup(anchor, lines, t, colIndex, apply, sort) {
 		b.addEventListener("click", (evt) => {
 			evt.preventDefault();
 			close();
-			sort(descending);
+			sort(descending, extendsSort(evt));
+		});
+	}
+	if (resort && t.config.sort && t.config.sort.length > 0) {
+		const b = sortRow.appendChild(doc.createElement("button"));
+		b.setAttribute("aria-label", "Re-apply sort");
+		b.setAttribute("title", "Sort again by " + sortLevelsText(t.config.cols, t.config.sort) + " (rows added or edited since)");
+		const i = b.appendChild(doc.createElement("span"));
+		i.className = "tf-filter-sort-icon";
+		try {
+			setIcon(i, "refresh-cw");
+		} catch (e) {
+			i.textContent = "↻";
+		}
+		b.appendChild(doc.createTextNode("Re-apply"));
+		b.addEventListener("click", (evt) => {
+			evt.preventDefault();
+			close();
+			resort();
 		});
 	}
 	const search = popup.appendChild(doc.createElement("input"));
@@ -2783,9 +2921,10 @@ function invertStates(states, match) {
 	return states.map((s, i) => (!match[i] || s === "mixed" ? s : s === "on" ? "off" : "on"));
 }
 
-// The document lines with the body of table t sorted by column colIndex (sortTableRows: config and
-// filter rows on top, a stable sort, so sorting by several columns one after the other, lowest
-// priority first, sorts by all of them, CF28), tab padded when `pad`; same shape as linesWithFilter.
+// The document lines with the body of table t sorted by column colIndex or by a list of sort keys
+// (sortTableRows: config and filter rows on top, a stable sort, so sorting by several columns one
+// after the other, lowest priority first, sorts by all of them, CF28; a key list sorts by all its
+// levels at once, CF30), tab padded when `pad`; same shape as linesWithFilter.
 function linesSorted(lines, t, colIndex, descending, pad) {
 	const body = sortTableRows(lines, t, colIndex, descending);
 	let next = lines.slice(0, t.headerLine + 2).concat(body, lines.slice(t.lastRowLine + 1));
@@ -2793,6 +2932,73 @@ function linesSorted(lines, t, colIndex, descending, pad) {
 		next = tabPadTouchedTables(next, [[t.headerLine, t.lastRowLine]]).lines;
 	}
 	return { lines: next, from: t.headerLine, to: t.lastRowLine };
+}
+
+// A click on Ascending or Descending of column colIndex of table t (CF30): the sort keys after it
+// (nextSortKeys of the table's `__o:` cells; `extend` for Shift or Ctrl) are written as `__o:` cells
+// (withSortCells), then the body is sorted by all of them, tab padded when `pad`; same shape as
+// linesWithFreeze.
+function linesSortedBy(lines, t, colIndex, descending, extend, pad) {
+	const keys = nextSortKeys(t.config.sort, colIndex, descending, extend);
+	const withCells = withSortCells(lines, t, keys);
+	const delta = withCells.length - lines.length;
+	const lastRowLine = t.lastRowLine + delta;
+	const resolved = resolveTable(withCells, t.headerLine, lastRowLine);
+	if (!resolved) {
+		return { lines: lines.slice(), from: t.headerLine, to: t.lastRowLine };
+	}
+	const now = Object.assign({ headerLine: t.headerLine, lastRowLine }, resolved);
+	const body = sortTableRows(withCells, now, keys);
+	let next = withCells.slice(0, t.headerLine + 2).concat(body, withCells.slice(lastRowLine + 1));
+	if (pad) {
+		next = tabPadTouchedTables(next, [[t.headerLine, lastRowLine]]).lines;
+	}
+	return { lines: next, from: t.headerLine, to: lastRowLine };
+}
+
+// Re-apply sort (CF31): the document lines with the body of table t sorted again by its `__o:`
+// levels (rows added or edited by hand move to their place), tab padded when `pad`; the `__o:`
+// cells stay. Same shape as linesSorted; the lines unchanged when the table has no levels.
+function linesResorted(lines, t, pad) {
+	if (!t.config.sort || t.config.sort.length === 0) {
+		return { lines: lines.slice(), from: t.headerLine, to: t.lastRowLine };
+	}
+	return linesSorted(lines, t, t.config.sort, false, pad);
+}
+
+// Re-apply sort to several tables of one document (CF31): `tables` are tables of `lines`
+// (findSmartTables, smartTablesOf(...).tables[].t); a re-sort only reorders body lines, so the line
+// numbers of every table stay valid. Returns { lines, changed: [line], sorted, resorted }: sorted
+// counts the tables with `__o:` levels, resorted those whose rows moved.
+function resortTables(lines, tables, pad) {
+	let next = lines;
+	const changed = [];
+	let sorted = 0;
+	let resorted = 0;
+	for (const t of tables) {
+		if (!t.config.sort || t.config.sort.length === 0) {
+			continue;
+		}
+		sorted++;
+		const r = linesResorted(next, t, pad);
+		let moved = false;
+		for (let ln = t.headerLine; ln <= t.lastRowLine; ln++) {
+			if (r.lines[ln] !== next[ln]) {
+				changed.push(ln);
+				moved = true;
+			}
+		}
+		if (moved) {
+			resorted++;
+		}
+		next = r.lines;
+	}
+	return { lines: next, changed, sorted, resorted };
+}
+
+// The sort levels as menu text (CF31): "Owner ↑, Hours ↓".
+function sortLevelsText(cols, keys) {
+	return (keys || []).map((k) => ((cols[k.col] && cols[k.col].name) || "?") + " " + (k.descending ? "↓" : "↑")).join(", ");
 }
 
 // The document lines with the filter of column colIndex of table t set to { hide, show }, tab padded
@@ -3145,11 +3351,13 @@ function compareCellValues(a, b, col) {
 	return a.localeCompare(b, undefined, { numeric: true });
 }
 
-// The table's body lines (headerLine + 2 .. lastRowLine) sorted by column colIndex: the config
-// rows first (type row, then option rows in their order), then the data rows ordered by that
-// column, empty cells last in both directions. Equal values keep their order.
-function sortTableRows(lines, table, colIndex, descending) {
-	const col = table.config.cols[colIndex];
+// The table's body lines (headerLine + 2 .. lastRowLine) sorted by one column or by several: the
+// config rows first (type row, then option rows in their order), then the data rows ordered by
+// the sort keys, empty cells last in both directions for each key. Equal values keep their order.
+// `keys` is a column index (then `descending` gives the direction) or a list of
+// { col, descending }, highest priority first (Excel's "Sort by" and "Then by" levels, CF30).
+function sortTableRows(lines, table, keys, descending) {
+	const levels = Array.isArray(keys) ? keys : [{ col: keys, descending: !!descending }];
 	const configLines = Array.from(table.configLines || []);
 	const configSet = new Set(configLines);
 	const head = configLines.filter((ln) => ln === table.typeLine).concat(configLines.filter((ln) => ln !== table.typeLine));
@@ -3157,22 +3365,82 @@ function sortTableRows(lines, table, colIndex, descending) {
 	for (let ln = table.headerLine + 2; ln <= table.lastRowLine; ln++) {
 		if (!configSet.has(ln)) data.push(lines[ln]);
 	}
-	const valueOf = (line) => unescapePipes(splitRowCells(line)[colIndex] || "");
-	const keyed = data.map((line) => ({ line, value: valueOf(line) }));
-	// An untyped column whose data cells are all numbers (as for tab padding) sorts by value; - is empty there.
-	const filled = keyed.filter((k) => k.value !== "" && k.value !== NO_OPTION);
-	const numeric = (!col || col.type === "text") && filled.length > 0 && filled.every((k) => NUMBER_CELL_RE.test(k.value));
-	if (numeric) {
-		keyed.forEach((k) => {
-			if (k.value === NO_OPTION) k.value = "";
-		});
-	}
-	keyed.sort((x, y) => {
-		if (x.value === "" || y.value === "") return (x.value === "") - (y.value === "");
-		const c = numeric ? cellNumber(x.value) - cellNumber(y.value) : compareCellValues(x.value, y.value, col);
-		return descending ? -c : c;
+	const rows = data.map((line) => ({ line, cells: splitRowCells(line) }));
+	const compares = levels.map((level) => {
+		const colIndex = level.col;
+		const col = table.config.cols[colIndex];
+		const values = rows.map((r) => unescapePipes(r.cells[colIndex] || ""));
+		// An untyped column whose data cells are all numbers (as for tab padding) sorts by value; - is empty there.
+		const filled = values.filter((v) => v !== "" && v !== NO_OPTION);
+		const numeric = (!col || col.type === "text") && filled.length > 0 && filled.every((v) => NUMBER_CELL_RE.test(v));
+		if (numeric) {
+			values.forEach((v, k) => {
+				if (v === NO_OPTION) values[k] = "";
+			});
+		}
+		return (x, y) => {
+			const a = values[x];
+			const b = values[y];
+			if (a === "" || b === "") return (a === "") - (b === "");
+			const c = numeric ? cellNumber(a) - cellNumber(b) : compareCellValues(a, b, col);
+			return level.descending ? -c : c;
+		};
 	});
-	return head.map((ln) => lines[ln]).concat(keyed.map((k) => k.line));
+	const order = rows.map((_, k) => k);
+	order.sort((x, y) => {
+		for (const compare of compares) {
+			const c = compare(x, y);
+			if (c !== 0) return c;
+		}
+		return 0;
+	});
+	return head.map((ln) => lines[ln]).concat(order.map((k) => rows[k].line));
+}
+
+// The sort keys after a click on Ascending or Descending of column colIndex (CF30): a plain click
+// sorts by that column alone; with Shift or Ctrl (`extend`) the column becomes the next "Then by"
+// level, or, when it is a level already, only its direction changes. `keys` is not changed.
+function nextSortKeys(keys, colIndex, descending, extend) {
+	const level = { col: colIndex, descending: !!descending };
+	if (!extend || !keys || keys.length === 0) {
+		return [level];
+	}
+	const at = keys.findIndex((k) => k.col === colIndex);
+	return at < 0 ? keys.concat([level]) : keys.map((k, i) => (i === at ? level : k));
+}
+
+// Whether a click or key event asks for a "Then by" level: Shift, Ctrl, or Cmd on macOS (CF30).
+function extendsSort(evt) {
+	return !!evt && !!(evt.shiftKey || evt.ctrlKey || evt.metaKey);
+}
+
+// The text of a header's sort mark for column colIndex (CF30): an arrow while the column is a
+// sort key, with its level when there are two or more (↑1, ↓2), else "".
+function sortMarkText(keys, colIndex) {
+	const at = (keys || []).findIndex((k) => k.col === colIndex);
+	if (at < 0) {
+		return "";
+	}
+	return (keys[at].descending ? "↓" : "↑") + (keys.length > 1 ? String(at + 1) : "");
+}
+
+// Shows the sort marks (sortMarkText) in the header cells `ths`, before each funnel.
+function showSortMarks(ths, keys) {
+	Array.from(ths || []).forEach((th, colIndex) => {
+		const text = sortMarkText(keys, colIndex);
+		let mark = th.querySelector(".tf-sort-mark");
+		if (!text) {
+			if (mark) mark.remove();
+			return;
+		}
+		if (!mark) {
+			mark = th.ownerDocument.createElement("span");
+			mark.className = "tf-sort-mark";
+			th.insertBefore(mark, th.querySelector(".tf-funnel"));
+		}
+		mark.textContent = text;
+		mark.setAttribute("aria-label", "Sort level " + text);
+	});
 }
 
 // Replace one cell's source range via a CM6 transaction (the write-back, Q2).
@@ -3468,7 +3736,8 @@ function openLiveFilter(view, wrap, colIndex, anchor) {
 		item.t,
 		colIndex,
 		(result) => write((lines, t) => linesWithFilter(lines, t, colIndex, result, false)),
-		(descending) => write((lines, t) => linesSorted(lines, t, colIndex, descending, false))
+		(descending, extend) => write((lines, t) => linesSortedBy(lines, t, colIndex, descending, extend, false)),
+		() => write((lines, t) => linesResorted(lines, t, false))
 	);
 }
 
@@ -3626,6 +3895,10 @@ class SmartTableWidget extends WidgetType {
 			view.requestMeasure();
 		}
 		stickWidget(view, dom); // the freeze may have changed (it is not part of the render key)
+		const headRow = dom.querySelector("thead tr");
+		if (headRow) {
+			showSortMarks(headRow.children, this.data.config.sort); // nor are the sort keys (CF30)
+		}
 		return true;
 	}
 	toDOM(view) {
@@ -3702,6 +3975,7 @@ class SmartTableWidget extends WidgetType {
 			addFunnel(th, col, (funnel) => openLiveFilter(view, wrap, colIndex, funnel));
 			htr.appendChild(th);
 		});
+		showSortMarks(htr.children, this.data.config.sort);
 		thead.appendChild(htr);
 		table.appendChild(thead);
 
@@ -3774,8 +4048,17 @@ class SmartTableWidget extends WidgetType {
 	// the type cell or the comment).
 	showColumnMenu(view, colIndex, col, evt, wrap) {
 		const menu = new Menu();
-		menu.addItem((item) => item.setTitle("Sort ascending").setIcon("arrow-up-narrow-wide").onClick(() => this.sortRows(view, colIndex, false)));
-		menu.addItem((item) => item.setTitle("Sort descending").setIcon("arrow-down-wide-narrow").onClick(() => this.sortRows(view, colIndex, true)));
+		menu.addItem((item) => item.setTitle("Sort ascending").setIcon("arrow-up-narrow-wide").onClick((e) => this.sortRows(view, colIndex, false, extendsSort(e))));
+		menu.addItem((item) => item.setTitle("Sort descending").setIcon("arrow-down-wide-narrow").onClick((e) => this.sortRows(view, colIndex, true, extendsSort(e))));
+		const levels = this.data.config.sort || [];
+		if (wrap && levels.length > 0) {
+			menu.addItem((item) =>
+				item
+					.setTitle("Re-apply sort (" + sortLevelsText(this.data.config.cols, levels) + ")")
+					.setIcon("refresh-cw")
+					.onClick(() => writeLiveTable(view, wrap, (lines, t) => linesResorted(lines, t, false)))
+			);
+		}
 		menu.addSeparator();
 		if (wrap) {
 			addFreezeItems(menu, colIndex, this.data.config.freeze, (c, n) => writeLiveTable(view, wrap, (lines, t) => linesWithFreeze(lines, t, c, n, false)));
@@ -3824,17 +4107,18 @@ class SmartTableWidget extends WidgetType {
 		menu.showAtMouseEvent(evt);
 	}
 
-	// Rewrites the table's body rows sorted by one column, config rows kept at the top.
-	sortRows(view, colIndex, descending) {
+	// Rewrites the table's body rows sorted by the column (linesSortedBy: alone, or as the next
+	// "Then by" level when `extend`, CF30), config rows kept at the top, the `__o:` cells updated.
+	sortRows(view, colIndex, descending, extend) {
 		const doc = view.state.doc;
 		const t = this.data.table;
 		if (!t || t.lastRowLine < t.headerLine + 2) return;
 		const lines = [];
 		for (let ln = 0; ln <= t.lastRowLine; ln++) lines.push(doc.line(ln + 1).text);
-		const sorted = sortTableRows(lines, t, colIndex, descending);
-		const from = doc.line(t.headerLine + 3).from;
+		const changed = linesSortedBy(lines, t, colIndex, descending, extend, false);
+		const from = doc.line(t.headerLine + 1).from;
 		const to = doc.line(t.lastRowLine + 1).to;
-		const insert = sorted.join("\n");
+		const insert = changed.lines.slice(changed.from, changed.to + 1).join("\n");
 		if (insert !== doc.sliceString(from, to)) view.dispatch({ changes: { from, to, insert }, userEvent: TF_WRITE });
 	}
 
@@ -4170,6 +4454,70 @@ const tabPadOnLeavePlugin = ViewPlugin.fromClass(
 	}
 );
 
+// While autoResort is on (CF31): a smart table with `__o:` sort levels changed by anything but this
+// plugin (typing, Obsidian's table editor, a paste) is sorted again by its levels once the cursor and
+// the focus have left it, as one change (TF_WRITE: tab padding applies, the user can undo it).
+// Tables only passed through, and ticks or dropdown choices (the plugin's own writes), stay as they are.
+const resortOnLeavePlugin = ViewPlugin.fromClass(
+	class {
+		constructor(view) {
+			this.view = view;
+			this.dirty = [];
+			this.onFocus = () => this.schedule();
+			view.dom.ownerDocument.addEventListener("focusin", this.onFocus);
+		}
+		update(u) {
+			if (u.docChanged) {
+				this.dirty = this.dirty.map((p) => u.changes.mapPos(p));
+				const own = u.transactions.some((tr) => tr.isUserEvent(TF_PAD) || tr.isUserEvent(TF_WRITE));
+				if (activeSettings.autoResort !== false && !own) {
+					const tables = smartTablesOf(u.state).tables;
+					u.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+						for (const item of tables) {
+							const levels = item.t.config.sort;
+							if (levels && levels.length > 0 && fromB <= item.to && toB >= item.from && !this.dirty.includes(item.from)) {
+								this.dirty.push(item.from);
+							}
+						}
+					});
+				}
+			}
+			if (u.selectionSet || u.focusChanged || u.docChanged) this.schedule();
+		}
+		schedule() {
+			if (this.dirty.length === 0) return;
+			clearTimeout(this.timer);
+			this.timer = setTimeout(() => this.check(), 300);
+		}
+		check() {
+			if (activeSettings.autoResort === false) {
+				this.dirty = [];
+				return;
+			}
+			const state = this.view.state;
+			const active = this.view.dom.ownerDocument.activeElement;
+			const focusIn = (item) => {
+				const native = nativeTableElement(this.view, item);
+				return !!(native && active && native.contains(active));
+			};
+			const { ready, keep } = splitEditedTables(this.dirty, smartTablesOf(state).tables, state.selection.main.head, focusIn);
+			this.dirty = keep;
+			if (ready.length === 0) return;
+			const r = resortTables(state.doc.toString().split("\n"), ready.map((x) => x.t), false);
+			if (r.changed.length === 0) return;
+			const changes = r.changed.map((ln) => {
+				const line = state.doc.line(ln + 1);
+				return { from: line.from, to: line.to, insert: r.lines[ln] };
+			});
+			this.view.dispatch({ changes, userEvent: TF_WRITE });
+		}
+		destroy() {
+			clearTimeout(this.timer);
+			this.view.dom.ownerDocument.removeEventListener("focusin", this.onFocus);
+		}
+	}
+);
+
 /* --- column filters: reversed ranges are written larger bound first (CF21) --- */
 
 // Whether a table has a filter token with a `>` (a range that might be reversed).
@@ -4346,8 +4694,13 @@ function buildUsageMd(img) {
 	"  below 5, >-2 is -2 and above, -5> is below -5.",
 	"- Above 25 different values (Options tab) such a column lists 3-25 ranges instead of values.",
 	"- Invert swaps ticked and unticked lines; (Select all) and OK removes the filter.",
-	"- Ascending and Descending sort the table at once. Equal values keep their order, so to sort by",
-	"  several columns, sort by the least important first and the most important last.",
+	"- Ascending and Descending sort the table at once by that column alone. Shift- or Ctrl-click adds",
+	"  the column as the next level (Excel's Then by), or flips its direction when it is a level already;",
+	"  the header shows each level's arrow (Owner ↑1, Hours ↓2). The levels are kept as __o:1, __o:2d",
+	"  cells in a config row. A table edited by hand is sorted again by them once the cursor leaves it",
+	"  (setting Re-sort after editing), or by Re-apply sort (command, header menu, funnel popup).",
+	"  Equal values keep their order, so sorting by the least important column",
+	"  first and the most important last also sorts by several columns.",
 	"",
 	"## Frozen rows and columns",
 	"",
@@ -4406,6 +4759,9 @@ const SKILL_TEXT = [
 	"- Freeze cell: __f:<rows> in a config row (it may share a filter or unit row) freezes the",
 	"  columns from the first through its own column and <rows> data rows below the header (Excel's",
 	"  frozen panes); only one per table, the last one counts. It changes only the display.",
+	"- Sort cells: __o:<level> (ascending) or __o:<level>d (descending) in a config row record the sort",
+	"  levels the user clicked (1 = sort by, 2 = then by, ...); they may share a filter or freeze row.",
+	"  They do not reorder rows by themselves; keep them when editing, and keep the rows' order.",
 	"- All other rows are data rows. Never add a second --- row: Obsidian deletes it.",
 	"Older tables may have the type and option rows unprefixed right after the --- row, ended by a",
 	"row of === or ---, or an HTML comment above the table (<!-- table-fields ... cols: ... -->)",
@@ -4565,6 +4921,19 @@ class TableFieldsSettingTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.tabPadding).onChange(async (value) => {
 					this.plugin.settings.tabPadding = value;
+					await this.plugin.saveSettings();
+				})
+			);
+		new Setting(el)
+			.setName("Re-sort after editing")
+			.setDesc(
+				"A table sorted by the funnel or header menu keeps its sort levels in __o: cells. On: after you edit such a " +
+				"table by hand (new rows, changed values), it is sorted again once the cursor leaves it. Off: use " +
+				"Re-apply sort (command, header menu or funnel popup)."
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.autoResort !== false).onChange(async (value) => {
+					this.plugin.settings.autoResort = value;
 					await this.plugin.saveSettings();
 				})
 			);

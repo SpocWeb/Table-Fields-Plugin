@@ -17,6 +17,9 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
 - v4: "instead of Button Clear I'd rather have a Button Invert Selection"; sort buttons Asc and Desc;
   "Use a stable Sort algorithm so i can sort by multiple columns from lowest to highest prio".
 - Sticky panes: "I want sticky rows (at least the Heading) and sticky columns for tables in Live-Preview and Reading View".
+- v5 (2026-12-06): "make sure that the Table-fields-plugin supports building multi-sort like Excel by pressing Shift and / or Ctrl during sorting";
+  "do the same as excel does"; store: keyed cell `__o:` (alternatives discussed, user picked B).
+- v6 (2026-12-06): "add a command to re-apply sorting (and filtering if necessary) after manually editing the table (adding new rows etc.)".
 
 ## State
 
@@ -51,8 +54,19 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
   `npm test` 241 passed. Not yet seen in Obsidian: TestVault sample section 9 "Combo" waits for run one.
 - Templates: master copies in `templates/` (IT19); `Deploy-TableFields.ps1` now also copies them (IT17, IT21, IT23).
   Deployed 2026-12-04 22:43 from `17c1704` into 24 vaults, `D:\_\_AI` included (user's call), 0 not verified, 0 `KEPT`.
+- Multi-sort and re-apply sort (2026-12-06, decisions CF30, CF31 in the AI root `skills/ByteSafeEdit/plans/DECISIONS.md#table-column-filters`):
+  plain click = sort by one column, Shift/Ctrl/Cmd-click = next "Then by" level; levels stored as `__o:<level>[d]` keyed cells
+  (non-enumerable `config.sort`, placed by `withKeyedCells` like `__f:`), header marks ↑1 ↓2; every sort now writes `__o:` cells.
+  Re-apply: command `reapply-sort` (whole note), header menus, popup button, and `resortOnLeavePlugin` (setting `autoResort`, default on).
+  `npm test` 252 passed; the Reading view test fakes now share `test/fake-reading-table.js` (the 4 `enhanceTables error` log lines are gone).
+  Deployed 2026-12-06 11:30 into 24 vaults, 0 not verified. Not yet seen in Obsidian: run one pending.
 
 ## Next
+
+0a. (100%) Run one of multi-sort and re-apply sort in TestVault (Obsidian with `--remote-debugging-port=9222` for a CDP probe, or by hand):
+   plain click, Shift- and Ctrl-click (new level, flip a level), header marks, `__o:` row written; add a row by hand and leave the table
+   (auto re-sort, Ctrl+Z), the command, the header menu item and the popup button in Live Preview and Reading view.
+   Runs two and three: the next two real uses, recorded here with date and result.
 
 0. (100%) Run one of the combo column: TestVault section 9 in Live Preview and Reading view (type `ber ma`, Enter, Shift+Enter, Esc, a click);
    then Insert table in TestVault shows the Combo column.

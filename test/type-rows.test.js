@@ -10,6 +10,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { loadPlugin } = require("./load-plugin");
+const { fakeReadingTable, fakeReadingPlugin } = require("./fake-reading-table");
 
 class RangeSetBuilder {
 	constructor() { this.added = []; }
@@ -184,9 +185,7 @@ function fakeRenderedTable(bodyLineCount) {
 		const classes = new Set();
 		rows.push({ classes, classList: { add: (c) => classes.add(c) }, children: [{ tagName: "TD" }, { tagName: "TD" }] });
 	}
-	const tableClasses = new Set();
-	const table = { classList: { add: (c) => tableClasses.add(c) }, querySelectorAll: () => rows };
-	return { table, rows };
+	return { table: fakeReadingTable(rows), rows };
 }
 
 test("Reading view hides the config rows and keeps row indexes on source lines", () => {
@@ -195,7 +194,7 @@ test("Reading view hides the config rows and keeps row indexes on source lines",
 	const el = { findAll: () => [table] };
 	const ctx = { getSectionInfo: () => ({ text: doc, lineStart: 2 }) };
 	const enhanced = [];
-	const self = { enhanceCell: (td, col, rowIndex, colIndex) => enhanced.push({ rowIndex, colIndex, type: col.type }) };
+	const self = fakeReadingPlugin((td, col, rowIndex, colIndex) => enhanced.push({ rowIndex, colIndex, type: col.type }));
 	plugin.module.exports.prototype.enhanceTables.call(self, el, ctx);
 
 	const hidden = rows.map((r) => r.classes.has("tf-config-row"));
@@ -301,7 +300,7 @@ test("Reading view hides scattered config rows only", () => {
 	const { table, rows } = fakeRenderedTable(SORTED.length - 2);
 	const enhanced = [];
 	plugin.module.exports.prototype.enhanceTables.call(
-		{ enhanceCell: (td, col, rowIndex) => enhanced.push(rowIndex) },
+		fakeReadingPlugin((td, col, rowIndex) => enhanced.push(rowIndex)),
 		{ findAll: () => [table] },
 		{ getSectionInfo: () => ({ text: doc, lineStart: 0 }) }
 	);
@@ -314,7 +313,7 @@ test("Reading view leaves a comment-format table's rows visible", () => {
 	const { table, rows } = fakeRenderedTable(1);
 	const enhanced = [];
 	plugin.module.exports.prototype.enhanceTables.call(
-		{ enhanceCell: (td, col, rowIndex) => enhanced.push(rowIndex) },
+		fakeReadingPlugin((td, col, rowIndex) => enhanced.push(rowIndex)),
 		{ findAll: () => [table] },
 		{ getSectionInfo: () => ({ text: doc, lineStart: 5 }) }
 	);

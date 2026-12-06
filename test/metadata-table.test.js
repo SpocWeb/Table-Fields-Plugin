@@ -12,6 +12,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { loadPlugin } = require("./load-plugin");
+const { fakeReadingTable, fakeReadingPlugin } = require("./fake-reading-table");
 
 
 const plugin = loadPlugin();
@@ -173,9 +174,9 @@ test("Reading view hides keyed rows like the other config rows", () => { // L18
 		const classes = new Set();
 		rows.push({ classes, classList: { add: (c) => classes.add(c) }, children: [] });
 	}
-	const table = { classList: { add: () => {} }, querySelectorAll: () => rows };
+	const table = fakeReadingTable(rows);
 	plugin.module.exports.prototype.enhanceTables.call(
-		{ enhanceCell: () => {} },
+		fakeReadingPlugin(),
 		{ findAll: () => [table] },
 		{ getSectionInfo: () => ({ text: KEYED.join("\n"), lineStart: 0 }) }
 	);

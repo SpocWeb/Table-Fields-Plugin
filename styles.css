@@ -321,6 +321,15 @@ table.tf-sticky.tf-pinned thead th {
 	color: var(--interactive-accent);
 }
 
+/* The sort level of a column sorted by the __o: cells (CF30): ↑ or ↓, with its level from two keys on */
+.tf-sort-mark {
+	margin-left: 4px;
+	color: var(--interactive-accent);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
 .tf-filter-count {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);

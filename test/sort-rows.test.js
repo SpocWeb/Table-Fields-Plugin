@@ -125,13 +125,19 @@ test("the menu's sort rewrites only the table body and leaves text around it", (
 	widgetOf(doc).sortRows(view, 0, false);
 	const out = view.doc.split("\n");
 	assert.deepStrictEqual(out.slice(0, 4), ["Intro", "", TABLE[0], TABLE[1]]);
-	assert.deepStrictEqual(out.slice(4, TABLE.length + 2), sortBy(0, false));
+	// The sort key goes in as a keyed row after the config rows (CF30).
+	const sorted = sortBy(0, false);
+	const expected = sorted.slice(0, 4).concat(["| __o:1 | - | - | - | - |"], sorted.slice(4));
+	assert.deepStrictEqual(out.slice(4, 4 + expected.length), expected);
 	assert.deepStrictEqual(out.slice(-2), ["", "after"]);
 });
 
-test("sorting an already sorted table changes nothing", () => {
+test("sorting an already sorted table again changes nothing (the first sort only adds its __o: cell)", () => {
 	const doc = ["| A |", "| - |", "| __text |", "| a |", "| b |", "", "after"].join("\n");
 	const view = fakeView(doc);
 	widgetOf(doc).sortRows(view, 0, false);
-	assert.strictEqual(view.dispatched, 0);
+	assert.deepStrictEqual(view.doc.split("\n"), ["| A |", "| - |", "| __text |", "| __o:1 |", "| a |", "| b |", "", "after"]);
+	const again = fakeView(view.doc);
+	widgetOf(view.doc).sortRows(again, 0, false);
+	assert.strictEqual(again.dispatched, 0);
 });
