@@ -33,7 +33,7 @@
  *   -->
  */
 
-const { Plugin, Notice, MarkdownView, Menu, PluginSettingTab, Setting, MarkdownRenderer, Component, Keymap, editorInfoField, editorLivePreviewField, setIcon } = require("obsidian");
+const { Plugin, Notice, MarkdownView, Menu, PluginSettingTab, Setting, MarkdownRenderer, Component, Keymap, editorInfoField, editorLivePreviewField, setIcon, parseYaml } = require("obsidian");
 const { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } = require("@codemirror/state");
 
 /* ------------------------------ settings ------------------------------ */
@@ -73,7 +73,8 @@ function parseConfigBlock(raw) {
 	while ((m = colRe.exec(raw)) !== null) {
 		const body = m[1];
 		const name = (body.match(/name\s*:\s*"([^"]*)"/) || [])[1] || "";
-		const type = fieldType((body.match(/type\s*:\s*"([^"]*)"/) || [])[1]) || "text";
+		const typeName = (body.match(/type\s*:\s*"([^"]*)"/) || [])[1];
+		const type = fieldType(typeName) || "text";
 		let options = [];
 		const optM = body.match(/options\s*:\s*\[([^\]]*)\]/);
 		if (optM) {
@@ -82,7 +83,7 @@ function parseConfigBlock(raw) {
 				.map((s) => s.trim().replace(/^"|"$/g, ""))
 				.filter((s) => s.length > 0);
 		}
-		cols.push(withFilterFields({ name, type, options, unit: null, scale: null, description: null }));
+		cols.push(withListSpec(withFilterFields({ name, type, options, unit: null, scale: null, description: null }), typeName));
 	}
 	return { id: idMatch ? idMatch[1] : null, version: vMatch ? vMatch[1] : "1", cols };
 }
@@ -107,11 +108,48 @@ function findCommentAbove(lines, headerLine) {
 
 // Type names as written; `box` and `x` are short names of `checkbox`, `%` of `percentage`,
 // `time` and `duration` of `timespan`; all are accepted (AI root plan table-insert-template).
-const FIELD_TYPES = ["text", "box", "checkbox", "x", "select", "combo", "date", "currency", "percentage", "%", "timespan", "duration", "time", "int", "float"];
+const FIELD_TYPES = ["text", "box", "checkbox", "x", "select", "combo", "date", "currency", "percentage", "%", "timespan", "duration", "time", "int", "float", "json", "object", "list"];
+
+// The item types a list may name after its separator (intent v8, JS5): every scalar type; with
+// select the column's option rows are the allowed items (a multi-select).
+const LIST_ITEM_TYPES = ["text", "box", "checkbox", "x", "select", "combo", "date", "currency", "percentage", "%", "timespan", "duration", "time", "int", "float"];
+
+// The list spec of a type name: { sep, item } for `list` (sep ",", item null), `list;` (a separator:
+// any single character but a letter, digit, space, quote or bracket; `\|` a pipe) and `list;float`
+// (item a LIST_ITEM_TYPES name, read by fieldType); null for any other name.
+function listSpecOf(name) {
+	const t = unescapePipes((name || "").trim());
+	const m = /^list(?:([^\p{L}\p{N}\s"'\[\]{}])\s*([\p{L}%]*))?$/iu.exec(t);
+	if (!m) {
+		return null;
+	}
+	const item = (m[2] || "").toLowerCase();
+	if (item !== "" && !LIST_ITEM_TYPES.includes(item)) {
+		return null;
+	}
+	return { sep: m[1] || ",", item: item === "" ? null : fieldType(item) };
+}
+
+// Whether a type cell without its mark names a type: a FIELD_TYPES name or a list spec.
+function isFieldTypeName(text) {
+	return FIELD_TYPES.includes((text || "").toLowerCase()) || listSpecOf(text) !== null;
+}
+
+// Gives a list column its spec `col.list` from the written type name (only list columns get one,
+// so other columns compare as before); returns the column.
+function withListSpec(col, typeName) {
+	if (col.type === "list") {
+		col.list = listSpecOf(typeName) || { sep: ",", item: null };
+	}
+	return col;
+}
 
 // The internal type of a written type name: lower case, short names read as their type.
 function fieldType(name) {
 	const t = (name || "").trim().toLowerCase();
+	if (t.startsWith("list") && listSpecOf(t) !== null) {
+		return "list";
+	}
 	return t === "box" || t === "x" ? "checkbox" : t === "duration" || t === "time" ? "timespan" : t === "%" ? "percentage" : t;
 }
 
@@ -182,7 +220,7 @@ function formatPercentCell(raw) {
 
 // Whether cells are column types: each a known type or empty, at least one not empty.
 function isTypeCells(cells) {
-	return cells.some((t) => t !== "") && cells.every((t) => t === "" || FIELD_TYPES.includes(t.toLowerCase()));
+	return cells.some((t) => t !== "") && cells.every((t) => t === "" || isFieldTypeName(t));
 }
 
 // A keyed config row cell without its mark: `unit:ms`, `scale:1000`, or a filter cell `h:<token>`,
@@ -216,14 +254,14 @@ function withFilterFields(col) {
 function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 	let freeze = null;
 	const sortCells = [];
-	const cols = headerCells.map((name, i) => withFilterFields({
+	const cols = headerCells.map((name, i) => withListSpec(withFilterFields({
 		name: unescapePipes(name),
 		type: fieldType(typeCells[i]) || "text",
 		options: [],
 		unit: null,
 		scale: null,
 		description: null,
-	}));
+	}), typeCells[i]));
 	for (const cells of optionRows) {
 		cells.forEach((c, i) => {
 			if (c && cols[i]) cols[i].options.push(unescapePipes(c));
@@ -1588,6 +1626,9 @@ function mergeMeta(config, meta, typeCells) {
 		}
 		if (!fieldType(typeCells[i]) && m.type) {
 			col.type = m.type;
+			if (m.list) {
+				col.list = m.list;
+			}
 		}
 		if (col.options.length === 0) {
 			col.options = m.options.slice();
@@ -1672,14 +1713,14 @@ function findMetaTableAbove(lines, headerLine) {
 		const type = fieldType(cell("type"));
 		const unit = unescapePipes(cell("unit"));
 		const description = unescapePipes(cell("description"));
-		cols.push({
+		cols.push(withListSpec({
 			name,
 			type: FIELD_TYPES.includes(type) ? type : null,
 			options: splitMetaOptions(cell("options")),
 			unit: unit === "" ? null : unit,
 			scale: scaleOf(cell("scale")),
 			description: description === "" ? null : description,
-		});
+		}, cell("type")));
 	}
 	return { start, end, cols };
 }
@@ -2058,7 +2099,9 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 					cells.forEach((td, colIndex) => {
 						const col = config.cols[colIndex];
 						if (!col) return;
-						this.enhanceCell(td, col, rowIndex, colIndex, el, ctx);
+						// A json cell is read from the source: Markdown rendering eats escapes such as \".
+						const source = JSON_TYPES.includes(col.type) ? unescapePipes(splitRowCells(lines[info.lineStart + 2 + rowIndex] || "")[colIndex] || "") : null;
+						this.enhanceCell(td, col, rowIndex, colIndex, el, ctx, source);
 					});
 				});
 				decorateHeaderCells(table, config);
@@ -2235,9 +2278,15 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		});
 	}
 
-	enhanceCell(td, col, rowIndex, colIndex, el, ctx) {
+	enhanceCell(td, col, rowIndex, colIndex, el, ctx, source = null) {
 		const raw = (td.textContent || "").trim();
 		switch (col.type) {
+			case "json":
+			case "object":
+			case "list": {
+				renderJsonTypeCell(td, source != null ? source : raw, col);
+				break;
+			}
 			case "checkbox": {
 				if (!CHECKBOX_RE.test(raw)) return;
 				const input = td.createEl("input", { type: "checkbox" });
@@ -3448,6 +3497,416 @@ function dispatchCell(view, cell, newValue) {
 	view.dispatch({ changes: { from: cell.from, to: cell.to, insert: " " + escapePipes(newValue) + " " }, userEvent: TF_WRITE });
 }
 
+/* --- json cells (intent v7): one value in YAML flow style, a superset of JSON, so quotes around
+   strings are optional: {name: Anna, tags: [a, b]} reads as {"name": "Anna", "tags": ["a", "b"]}.
+   Obsidian's own parseYaml checks it (no extra library); colours come from a tokenizer on the text. --- */
+
+// Characters that end a plain (unquoted) scalar in YAML flow style.
+const JSON_FLOW_CHARS = "{}[],";
+
+// { ok: true, json } with the strict JSON of the cell ("" for an empty cell), or { ok: false, error }
+// with the parser's message. `parse` is parseYaml; tests pass their own.
+function checkJsonCell(raw, parse = parseYaml) {
+	const text = (raw || "").trim();
+	if (text === "") {
+		return { ok: true, json: "" };
+	}
+	const r = parseJsonValue(text, parse);
+	return r.ok ? { ok: true, json: strictJson(r.value) } : { ok: false, error: parseErrorText(r) };
+}
+
+// Parses one value in YAML flow style: { ok: true, value } or { ok: false, reason, column } (column
+// 0-based, null when the parser gives none).
+function parseJsonValue(text, parse = parseYaml) {
+	try {
+		const value = parse(text);
+		return { ok: true, value: value === undefined ? null : value };
+	} catch (e) {
+		// Obsidian 1.15 bundles the `yaml` library: "<reason> at line 1, column 6:" and linePos [{ line, col }]
+		// (1-based); js-yaml gives reason and mark.column (0-based).
+		const first = String((e && e.message) || e).split("\n")[0];
+		const reason = e && e.reason ? e.reason : first.replace(/\s+at line \d+, column \d+:?\s*$/, "");
+		const column = e && e.mark && typeof e.mark.column === "number" ? e.mark.column
+			: e && Array.isArray(e.linePos) && e.linePos[0] && typeof e.linePos[0].col === "number" ? e.linePos[0].col - 1
+			: null;
+		return { ok: false, reason, column };
+	}
+}
+
+function parseErrorText(r) {
+	return r.reason + (r.column !== null && r.column >= 0 ? " at column " + (r.column + 1) : "");
+}
+
+function strictJson(value) {
+	const json = JSON.stringify(value);
+	return json === undefined ? "null" : json;
+}
+
+// An object cell (intent v8, JS6): a json cell whose value is a mapping; the braces may be left
+// off (`name: Anna, n: 2` reads as `{name: Anna, n: 2}`). Same result shape as checkJsonCell.
+function checkObjectCell(raw, parse = parseYaml) {
+	const text = (raw || "").trim();
+	if (text === "") {
+		return { ok: true, json: "" };
+	}
+	// Wrapped only when it can be key: value pairs: YAML reads `{[1, 2]}` as a mapping with a list
+	// key and `{hello}` as {hello: null}.
+	const wrapped = !text.startsWith("{") && !text.startsWith("[");
+	if (wrapped && !text.includes(":")) {
+		return { ok: false, error: "not an object (key: value pairs)" };
+	}
+	const r = parseJsonValue(wrapped ? "{" + text + "}" : text, parse);
+	if (!r.ok) {
+		return { ok: false, error: parseErrorText(wrapped && r.column !== null ? Object.assign({}, r, { column: r.column - 1 }) : r) };
+	}
+	if (r.value === null || typeof r.value !== "object" || Array.isArray(r.value)) {
+		return { ok: false, error: "not an object (key: value pairs)" };
+	}
+	return { ok: true, json: strictJson(r.value) };
+}
+
+// The index of the bracket closing the one at `open`, outside quotes; -1 when it is not closed.
+function closingBracket(text, open) {
+	let depth = 0;
+	let quote = null;
+	for (let i = open; i < text.length; i++) {
+		const c = text[i];
+		if (quote) {
+			if (c === "\\" && quote === '"') {
+				i++;
+			} else if (c === quote) {
+				quote = null;
+			}
+		} else if (c === '"' || c === "'") {
+			quote = c;
+		} else if (c === "[" || c === "{") {
+			depth++;
+		} else if (c === "]" || c === "}") {
+			depth--;
+			if (depth === 0) {
+				return i;
+			}
+		}
+	}
+	return -1;
+}
+
+// The items of a list cell (intent v8, JS7): `text` split at `sep` outside quotes and brackets,
+// as { from, to } offsets of each trimmed item; outer [ ] around the whole text are left off
+// first (so `[1, 2]` under `__list;` is the list of 1, 2, not one item). "" gives [].
+function splitListItems(text, sep) {
+	let start = 0;
+	let end = text.length;
+	while (start < end && /\s/.test(text[start])) {
+		start++;
+	}
+	while (end > start && /\s/.test(text[end - 1])) {
+		end--;
+	}
+	if (start === end) {
+		return [];
+	}
+	if (text[start] === "[" && closingBracket(text, start) === end - 1) {
+		start++;
+		end--;
+	}
+	const items = [];
+	const push = (from, to) => {
+		while (from < to && /\s/.test(text[from])) {
+			from++;
+		}
+		while (to > from && /\s/.test(text[to - 1])) {
+			to--;
+		}
+		items.push({ from, to });
+	};
+	let depth = 0;
+	let quote = null;
+	let itemStart = start;
+	for (let i = start; i < end; i++) {
+		const c = text[i];
+		if (quote) {
+			if (c === "\\" && quote === '"') {
+				i++;
+			} else if (c === quote) {
+				quote = null;
+			}
+		} else if (c === '"' || c === "'") {
+			quote = c;
+		} else if (c === "[" || c === "{") {
+			depth++;
+		} else if ((c === "]" || c === "}") && depth > 0) {
+			depth--;
+		} else if (c === sep && depth === 0) {
+			push(itemStart, i);
+			itemStart = i + 1;
+		}
+	}
+	push(itemStart, end);
+	return items;
+}
+
+// A quoted item ('...' or "...") as its string, any other as written.
+function unquoteItem(item, parse) {
+	if (/^(".*"|'.*')$/.test(item)) {
+		const r = parseJsonValue(item, parse);
+		if (r.ok && typeof r.value === "string") {
+			return r.value;
+		}
+	}
+	return item;
+}
+
+// One list item checked against the item type: { ok: true, value } (the JSON value) or
+// { ok: false, error }. Without an item type the item is a json value.
+function checkListItem(item, itemType, options, parse = parseYaml) {
+	if (item === "") {
+		return { ok: false, error: "empty" };
+	}
+	const bad = (what) => ({ ok: false, error: JSON.stringify(item) + " is not " + what });
+	switch (itemType) {
+		case null:
+		case undefined: {
+			const r = parseJsonValue(item, parse);
+			return r.ok ? { ok: true, value: r.value } : { ok: false, error: parseErrorText(r) };
+		}
+		case "int":
+			return INT_CELL_RE.test(item) ? { ok: true, value: Number(item) } : bad("an int");
+		case "float":
+		case "currency":
+			return FLOAT_CELL_RE.test(item) ? { ok: true, value: cellNumber(item) } : bad(itemType === "float" ? "a float" : "an amount");
+		case "percentage":
+			return /^[-+]?(\d+([.,]\d+)?|[.,]\d+)%?$/.test(item) ? { ok: true, value: cellNumber(item.replace(/%$/, "")) } : bad("a percentage");
+		case "date":
+			return DATE_RE.test(item) ? { ok: true, value: item } : bad("a date (YYYY-MM-DD)");
+		case "timespan":
+			return parseTimespan(item) !== null ? { ok: true, value: item } : bad("a timespan (h:mm:ss or PT1H30M)");
+		case "checkbox":
+			return CHECKBOX_RE.test(item) ? { ok: true, value: isChecked(item) } : bad("a box ([x] or [ ])");
+		case "select": {
+			const value = unquoteItem(item, parse);
+			return (options || []).includes(value) ? { ok: true, value } : bad("an option");
+		}
+		default:
+			return { ok: true, value: unquoteItem(item, parse) }; // text, combo
+	}
+}
+
+// A list cell checked item by item: { ok, json, error, items: [{ from, to, ok, error }] } with the
+// offsets in the trimmed text; json is the strict JSON array when every item is valid.
+function checkListCell(raw, spec, options = [], parse = parseYaml) {
+	const text = (raw || "").trim();
+	const sep = (spec && spec.sep) || ",";
+	const itemType = spec ? spec.item : null;
+	const items = splitListItems(text, sep).map((r) => Object.assign(r, checkListItem(text.slice(r.from, r.to), itemType, options, parse)));
+	const errors = items.map((it, k) => (it.ok ? null : "item " + (k + 1) + ": " + it.error)).filter((e) => e !== null);
+	return {
+		ok: errors.length === 0,
+		json: errors.length === 0 ? (text === "" ? "" : strictJson(items.map((it) => it.value))) : null,
+		error: errors.length === 0 ? null : errors.join("; "),
+		items: items.map((it) => ({ from: it.from, to: it.to, ok: it.ok, error: it.ok ? null : it.error })),
+	};
+}
+
+// Kind of a plain scalar: number, bool, null or string (YAML 1.2 core schema).
+function plainScalarKind(text) {
+	if (/^[-+]?(\d[\d_]*(\.\d*)?|\.\d+)([eE][-+]?\d+)?$|^0x[0-9a-fA-F]+$|^0o[0-7]+$|^[-+]?\.(inf|Inf|INF)$|^\.(nan|NaN|NAN)$/.test(text)) {
+		return "number";
+	}
+	if (/^(true|True|TRUE|false|False|FALSE)$/.test(text)) {
+		return "bool";
+	}
+	if (/^(null|Null|NULL|~)$/.test(text)) {
+		return "null";
+	}
+	return "string";
+}
+
+// The tokens of a json cell for syntax colours: { text, kind } with kind key, string, number, bool,
+// null, punct, comment or space. Works on the text alone, so a cell that does not parse is coloured
+// too; joining the token texts gives the cell text back.
+function jsonCellTokens(raw) {
+	const text = raw || "";
+	const tokens = [];
+	let i = 0;
+	while (i < text.length) {
+		const ch = text[i];
+		if (/\s/.test(ch)) {
+			let j = i;
+			while (j < text.length && /\s/.test(text[j])) {
+				j++;
+			}
+			tokens.push({ text: text.slice(i, j), kind: "space" });
+			i = j;
+		} else if (ch === "#" && (i === 0 || /\s/.test(text[i - 1]))) {
+			tokens.push({ text: text.slice(i), kind: "comment" });
+			i = text.length;
+		} else if (JSON_FLOW_CHARS.includes(ch) || ch === ":") {
+			tokens.push({ text: ch, kind: "punct" });
+			i++;
+		} else if (ch === '"' || ch === "'") {
+			let j = i + 1;
+			while (j < text.length) {
+				if (ch === '"' && text[j] === "\\") {
+					j += 2;
+					continue;
+				}
+				if (text[j] === ch) {
+					if (ch === "'" && text[j + 1] === "'") {
+						j += 2;
+						continue;
+					}
+					j++;
+					break;
+				}
+				j++;
+			}
+			tokens.push({ text: text.slice(i, Math.min(j, text.length)), kind: "string", quoted: true });
+			i = Math.min(j, text.length);
+		} else {
+			// A plain scalar runs to a flow character, a ": " (or ":" before a flow character or the end)
+			// or a " #"; spaces inside belong to it, trailing ones do not.
+			let j = i;
+			while (j < text.length) {
+				const c = text[j];
+				if (JSON_FLOW_CHARS.includes(c)) {
+					break;
+				}
+				if (c === ":" && (j + 1 === text.length || /\s/.test(text[j + 1]) || JSON_FLOW_CHARS.includes(text[j + 1]))) {
+					break;
+				}
+				if (c === "#" && /\s/.test(text[j - 1])) {
+					break;
+				}
+				j++;
+			}
+			let end = j;
+			while (end > i && /\s/.test(text[end - 1])) {
+				end--;
+			}
+			const scalar = text.slice(i, end);
+			tokens.push({ text: scalar, kind: plainScalarKind(scalar) });
+			i = end;
+		}
+	}
+	// A scalar followed by ":" is a key.
+	for (let k = 0; k < tokens.length; k++) {
+		const tok = tokens[k];
+		if (tok.kind === "punct" || tok.kind === "space" || tok.kind === "comment") {
+			continue;
+		}
+		let n = k + 1;
+		while (n < tokens.length && tokens[n].kind === "space") {
+			n++;
+		}
+		if (n < tokens.length && tokens[n].text === ":") {
+			tok.kind = "key";
+		}
+	}
+	return tokens.map((t) => ({ text: t.text, kind: t.kind }));
+}
+
+// Renders a json cell into `td`: the text as typed, coloured by token, in a span that gets a wavy
+// underline when the value does not parse; the tooltip shows the strict JSON or the error.
+// `check` is checkJsonCell, or checkObjectCell for an object cell.
+function renderJsonCell(td, raw, parse = parseYaml, check = checkJsonCell) {
+	td.textContent = "";
+	td.classList.add("tf-cell-json");
+	const text = (raw || "").trim();
+	if (text === "") {
+		return;
+	}
+	const span = td.ownerDocument.createElement("span");
+	span.className = "tf-json";
+	appendJsonTokens(span, text);
+	td.appendChild(span);
+	const r = check(text, parse);
+	if (r.ok) {
+		td.setAttribute("title", r.json);
+	} else {
+		markInvalid(span);
+		td.setAttribute("title", (check === checkObjectCell ? "Invalid object: " : "Invalid JSON: ") + r.error);
+	}
+}
+
+// Appends the coloured tokens of `text` to `parent`.
+function appendJsonTokens(parent, text) {
+	const doc = parent.ownerDocument;
+	for (const tok of jsonCellTokens(text)) {
+		if (tok.kind === "space") {
+			parent.appendChild(doc.createTextNode(tok.text));
+		} else {
+			const part = doc.createElement("span");
+			part.className = "tf-json-" + tok.kind;
+			part.textContent = tok.text;
+			parent.appendChild(part);
+		}
+	}
+}
+
+function markInvalid(span) {
+	span.classList.add("tf-json-invalid");
+	span.setAttribute("aria-invalid", "true");
+}
+
+// Renders a list cell: each item coloured in its own span (a wavy underline on an invalid one),
+// separators and outer brackets as punctuation; the tooltip shows the strict JSON array or the
+// invalid items.
+function renderListCell(td, raw, spec, options = [], parse = parseYaml) {
+	td.textContent = "";
+	td.classList.add("tf-cell-json");
+	const text = (raw || "").trim();
+	if (text === "") {
+		return;
+	}
+	const doc = td.ownerDocument;
+	const span = doc.createElement("span");
+	span.className = "tf-json";
+	const r = checkListCell(text, spec, options, parse);
+	// Between items only separators, outer brackets and spaces stand: punctuation and text.
+	const gap = (from, to) => {
+		for (const part of text.slice(from, to).match(/\s+|\S+/g) || []) {
+			if (/\s/.test(part[0])) {
+				span.appendChild(doc.createTextNode(part));
+			} else {
+				const p = doc.createElement("span");
+				p.className = "tf-json-punct";
+				p.textContent = part;
+				span.appendChild(p);
+			}
+		}
+	};
+	let at = 0;
+	for (const it of r.items) {
+		gap(at, it.from);
+		const item = doc.createElement("span");
+		item.className = "tf-json-item";
+		appendJsonTokens(item, text.slice(it.from, it.to));
+		if (!it.ok) {
+			markInvalid(item);
+			if (it.from === it.to) {
+				item.textContent = " "; // an empty item gets a visible underline
+			}
+		}
+		span.appendChild(item);
+		at = it.to;
+	}
+	gap(at, text.length);
+	td.appendChild(span);
+	td.setAttribute("title", r.ok ? r.json : "Invalid list: " + r.error);
+}
+
+// Renders a json, object or list cell.
+function renderJsonTypeCell(td, raw, col, parse = parseYaml) {
+	if (col.type === "list") {
+		renderListCell(td, raw, col.list, col.options, parse);
+	} else {
+		renderJsonCell(td, raw, parse, col.type === "object" ? checkObjectCell : checkJsonCell);
+	}
+}
+
+const JSON_TYPES = ["json", "object", "list"];
+
 // Render a text cell's Markdown (<br>, links, bold, code, ...) the way a native table
 // cell shows it. Without a render context (no app found) it falls back to plain text.
 // Characters and shapes that can make a cell render differently as Markdown (emphasis, code,
@@ -3539,6 +3998,11 @@ function renderWidgetCell(td, col, cell, view, md, resolve = null, valuesOf = nu
 			td.classList.add("tf-cell-right");
 			break;
 		}
+		case "json":
+		case "object":
+		case "list":
+			renderJsonTypeCell(td, raw, col);
+			break;
 		default:
 			renderCellMarkdown(td, raw, md);
 	}
@@ -4066,13 +4530,16 @@ class SmartTableWidget extends WidgetType {
 		}
 		menu.addItem((i) => i.setTitle("Column: " + col.name).setDisabled(true));
 		menu.addSeparator();
-		const types = ["text", "box", "select", "combo", "date", "int", "float", "currency", "percentage", "timespan"];
+		const types = ["text", "box", "select", "combo", "date", "int", "float", "currency", "percentage", "timespan", "json", "object", "list"];
 		for (const ty of types) {
 			menu.addItem((item) => {
 				item
 					.setTitle(ty)
 					.setChecked(col.type === fieldType(ty))
 					.onClick(() => {
+						if (ty === "list" && col.type === "list") {
+							return; // keeps a written separator and item type (`__list;float`)
+						}
 						// Where the column's type already is: a filled type row cell, else the
 						// metadata table (also when it has none yet), else the type row, else the comment.
 						const typeCell = this.data.typeCells ? this.data.typeCells[colIndex] : null;
@@ -4680,6 +5147,13 @@ function buildUsageMd(img) {
 	"- **percentage** (or **%**) — stored as a bare number (60), shown with % (60%), right-aligned; a cell written as 60% stays as written.",
 	"- **timespan** (or **time**, **duration**) — written as h:mm:ss or as an ISO duration like PT3h or PT1H30M;",
 	"  shown as [w-][d_]hh:mm:ss (2w-3d_04:05:06), right-aligned, sorted by length. The text stays as written.",
+	"- **json** — one JSON value per cell; quotes around strings are optional ({name: Anna, tags: [a, b]},",
+	"  YAML flow style). Shown in code colours; a value that does not parse gets a wavy red underline,",
+	"  and hovering shows why (or the strict JSON when it parses).",
+	"- **object** — a json value of key: value pairs; the braces may be left off (name: Anna, n: 2).",
+	"- **list** — a json list; the brackets may be left off (a, b, c). A separator and an item type may follow:",
+	"  __list;float (1.5; 2), __list,int, __list\\|text. With __list,select the option rows are the allowed",
+	"  items (a multi-select). An invalid item gets its own wavy underline.",
 	"",
 	"![Ticking a checkbox writes the value straight back to the Markdown table.](" + img("03-checkbox-field.png") + ")",
 	"",
@@ -4745,7 +5219,7 @@ const SKILL_TEXT = [
 	"    | ...    | ...      | ...    | ...        | ...   |",
 	"",
 	"- Type row: the config row of type names, one per column: text, box, select, combo, date, int, float,",
-	"  currency, percentage, timespan. Short names: x for box, % for percentage, time for timespan",
+	"  currency, percentage, timespan, json, object, list (also list<separator><item type>, e.g. list;float). Short names: x for box, % for percentage, time for timespan",
 	"  (the plugin writes these: __x, __%, __time). An empty cell means text, a lone __ means box;",
 	"  checkbox is an alias of box, duration of timespan.",
 	"- Option rows: the other config rows, one option per row and column. For select, the allowed",
@@ -4780,6 +5254,12 @@ const SKILL_TEXT = [
 	"- float: a decimal number with a dot, no thousands separators. Example: 12.25",
 	"- percentage: a bare number, shown with a percent sign. Example: 60 (shown as 60%); 60% is read too.",
 	"- timespan (alias duration): h:mm:ss or an ISO 8601 duration without years and months. Examples: 12:34:56, PT3h, PT1H30M, P1DT12H",
+	"- json: one JSON value on one line, quotes around strings optional (YAML flow style); write a | as \\|.",
+	"  Examples: {name: Anna, tags: [a, b]}, [1, 2, 3], {\"id\": 7}. Keep the user's quoting style.",
+	"- object: key: value pairs as in json, braces optional. Example: name: Anna, n: 2",
+	"- list: items separated by the type's separator (default comma), brackets optional; each item in the",
+	"  form of the item type (list;float: 1.5; 2), or a json value without one. With list,select every item",
+	"  is one of the column's options. Quote an item that contains the separator.",
 	"Values are stored in this plain, canonical form; the plugin only formats them on screen.",
 	"",
 	"RULES",

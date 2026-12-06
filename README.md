@@ -209,6 +209,34 @@ They also work without the plugin, through Obsidian's core Templates or Template
 - **Percent columns** — store the bare number (`60`), shown as `60%` and right-aligned;
   a cell written as `60%` is shown as written.
 - **Date columns** — stored in a standard form, shown in your local date style.
+- **JSON columns** (`__json`) — one JSON value per cell, checked as you write it.
+  Quotes around strings are optional: `{name: Anna, tags: [a, b]}` reads as `{"name": "Anna", "tags": ["a", "b"]}`,
+  because the cell is read as YAML flow style, a superset of JSON (Obsidian's own YAML parser, no extra library).
+  Keys, strings, numbers and booleans are shown in the theme's code colours;
+  a value that does not parse gets a wavy red underline, and hovering shows the parser's message.
+  Hovering a valid cell shows its strict JSON.
+  A value containing `,` `[` `]` `{` `}`, a `: ` or a ` #` still needs quotes, and `true`, `null` or `1.5` are read as typed values, not text.
+  Write a `|` inside a cell as `\|`.
+- **Object columns** (`__object`) — a JSON column whose value must be key: value pairs;
+  the braces may be left off: `name: Anna, n: 2` reads as `{"name": "Anna", "n": 2}`.
+- **List columns** (`__list`) — a JSON column of items; the brackets may be left off: `a, 2, true` reads as `["a", 2, true]`.
+  A separator and an item type may follow `list` in the type row:
+
+  | Type row | Cell | Reads as |
+  |-|-|-|
+  | __text | __text | __text |
+  | `__list` | `a, 2, [x, y]` | `["a", 2, ["x", "y"]]` |
+  | `__list;float` | `1.5; 2; 3.25` | `[1.5, 2, 3.25]` |
+  | `__list,int` | `[1, 2, 3]` | `[1, 2, 3]` |
+  | `__list\|text` | `a \| b c` | `["a", "b c"]` |
+  | `__list,select` | `bug, urgent` | `["bug", "urgent"]`, each one of the column's option rows |
+
+  The separator is any single character but a letter, digit, space, quote or bracket (a pipe written `\|`), `,` by default.
+  The item type is any scalar type (`int`, `float`, `currency`, `%`, `date`, `time`, `x`, `text`, `select`, `combo`);
+  without one each item is a JSON value.
+  Items are split outside quotes and brackets, so `"a, b", c` has 2 items.
+  Brackets around the whole cell are left off before splitting: under `__list;`, `[1, 2]` is the list of `1` and `2`.
+  An invalid item gets its own wavy underline; hovering names it (`item 2: "x" is not a float`).
 - **Right-click setup** — change any column's type or sort by it from the table itself, no config
   screen needed.
 

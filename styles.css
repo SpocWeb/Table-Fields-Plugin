@@ -98,6 +98,27 @@
 	border-color: var(--interactive-accent);
 }
 
+/* Json cell: the text as typed, coloured by token with the theme's code colours; a wavy
+   underline when it does not parse (the tooltip says why) */
+.tf-cell-json {
+	font-family: var(--font-monospace);
+	font-size: 0.9em;
+}
+
+.tf-json-key { color: var(--code-property); }
+.tf-json-string { color: var(--code-string); }
+.tf-json-number { color: var(--code-value); }
+.tf-json-bool,
+.tf-json-null { color: var(--code-keyword); }
+.tf-json-punct { color: var(--code-punctuation); }
+.tf-json-comment { color: var(--code-comment); }
+
+.tf-json-invalid {
+	text-decoration: underline wavy var(--text-error);
+	text-decoration-skip-ink: none;
+	text-underline-offset: 3px;
+}
+
 /* Combo cell: the value as text with a ▾; a click opens .tf-combo-popup */
 .tf-combo {
 	display: flex;

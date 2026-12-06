@@ -20,6 +20,12 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
 - v5 (2026-12-06): "make sure that the Table-fields-plugin supports building multi-sort like Excel by pressing Shift and / or Ctrl during sorting";
   "do the same as excel does"; store: keyed cell `__o:` (alternatives discussed, user picked B).
 - v6 (2026-12-06): "add a command to re-apply sorting (and filtering if necessary) after manually editing the table (adding new rows etc.)".
+- v7 (2026-12-06): "add a __json type to the plugin and let it validate the syntax. is there a way to skip the quotes around strings?";
+  user choices: always relaxed (YAML flow style), wavy underline for invalid, syntax colours for valid (JS1-JS4).
+- v8 (2026-12-06): "add an __object and a __list Type as specializations of __json; Both can omit the Brackets {} or [] respectively
+  __list optionally specifies the Separator and type e.g. __list;float or __list,int";
+  user choices: scalar item types with select as multi-select, untyped items are json values, items as typed and coloured,
+  any non-letter separator (JS5-JS9).
 
 ## State
 
@@ -64,7 +70,22 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
   (undo/redo never re-sort, fixed during run one), header menu item, popup Re-apply in both views, the command in Reading view with its notice.
   Redeployed 2026-12-06 11:53 into 24 vaults, 0 not verified.
 
+- Json column (2026-12-06, decisions JS1-JS4 in the AI root `skills/ByteSafeEdit/plans/DECISIONS.md#json-column`):
+  `checkJsonCell` (Obsidian's `parseYaml`, strict JSON or error), `jsonCellTokens`, `renderJsonCell` in both renderers
+  (Reading view passes the source cell), `.tf-json*` styles, column menu, help and AI texts, README, templates.
+  Object and list columns (v8, JS5-JS9): `listSpecOf` (type name `list<sep><item>`, kept as `col.list` on list columns only),
+  `checkObjectCell`, `splitListItems`, `checkListCell`, `renderListCell`, `renderJsonTypeCell`.
+  `npm test` 277 passed (tests use a fake parser; the real YAML behaviour is only checked in Obsidian).
+  Run one passed 2026-12-06 by CDP probe `obsidian-cdp-json.js` (AI root probes, note `TestVault/Table-Fields-Json-Probe.md`):
+  26 of 26 cases in Live Preview and Reading view, equal tooltips in both. Found and fixed in run one: Obsidian 1.15.1 bundles the
+  `yaml` library, not js-yaml: its message ends "at line 1, column N:" and the column is `linePos[0].col` (1-based).
+  Redeployed 2026-12-06 13:52 into 24 vaults with both templates (0 not verified, 0 kept); TestVault's template copies updated by hand.
+  Obsidian must run with `--remote-debugging-port=9222` for the probes.
+
 ## Next
+
+0b. (50%) Json, object and list runs two and three: the next two real uses (a typed list or an object column in a note),
+   recorded here with date and result; any error restarts at run one.
 
 0a. (50%) Multi-sort and re-apply sort runs two and three: the next two real uses (a Shift-click sort, a row added and the table left),
    recorded here with date and result; any error restarts at run one.

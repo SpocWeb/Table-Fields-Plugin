@@ -13,7 +13,7 @@ const path = require("node:path");
 const { loadPlugin } = require("./load-plugin");
 
 const p = loadPlugin();
-const TYPES = ["checkbox", "date", "int", "float", "currency", "percentage", "timespan", "select", "combo", "text"];
+const TYPES = ["checkbox", "date", "int", "float", "currency", "percentage", "timespan", "select", "combo", "json", "object", "list", "text"];
 
 function lastTable(name) {
 	const text = fs.readFileSync(path.join(__dirname, "..", "templates", name), "utf8");
