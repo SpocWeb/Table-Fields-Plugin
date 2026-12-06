@@ -1,13 +1,13 @@
 # Handoff
 
-State 2026-12-06, branch `type-rows` (remote `originMH`), last code commit 8ab1503 (json, object and list columns); README type rows and this file uncommitted (2026-12-06 14:10, commit waits for the user).
+State 2026-12-06 19:00, branch `type-rows` (remote `originMH`); primary key `__k:` (PK1-PK7) built, tested and run one passed, see "Primary key" under State.
 Plans, decisions and verification steps live in the AI root (kept out of this repo so they do not travel upstream; drop this file before a PR):
 `skills/ByteSafeEdit/plans/table-column-filters.md` (status `verifying`, run one passed) with `DECISIONS.md#table-column-filters` (CF1-CF31),
 `skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` (status `verifying`) with `DECISIONS.md#table-sticky-rows-columns` (SP1-SP10);
-built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9).
+built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK7).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
-Obsidian was started 2026-12-06 13:50 with `--remote-debugging-port=9222` (TestVault open), so the CDP probes connect until it is restarted.
+Obsidian was started again 2026-12-06 18:52 with `--remote-debugging-port=9222` (TestVault open), so the CDP probes connect until it is restarted.
 
 ## Answered questions (2026-12-06)
 
@@ -37,6 +37,10 @@ Obsidian was started 2026-12-06 13:50 with `--remote-debugging-port=9222` (TestV
   __list optionally specifies the Separator and type e.g. __list;float or __list,int";
   user choices: scalar item types with select as multi-select, untyped items are json values, items as typed and coloured,
   any non-letter separator (JS5-JS9).
+- v9 (2026-12-06): "add another keyed Metdata row: __k: or __key: marking the primary Key Columns and their order, starting with __k:1
+  add automatic validation on uniqueness when leaving the table. Update the documentation and add a reasoning why using the :
+  makes it more readable without costing much size, because the tabs cut it in any other row";
+  user choices: notice on leaving plus red marks, empty is an ordinary value, typed comparison case-sensitive, typing plus header menu (PK1-PK5).
 
 ## State
 
@@ -97,7 +101,24 @@ Obsidian was started 2026-12-06 13:50 with `--remote-debugging-port=9222` (TestV
   Redeployed 2026-12-06 13:52 into 24 vaults with both templates (0 not verified, 0 kept); TestVault's template copies updated by hand.
   Obsidian must run with `--remote-debugging-port=9222` for the probes.
 
+- Primary key (2026-12-06, decisions PK1-PK7 in the AI root `skills/ByteSafeEdit/plans/DECISIONS.md#primary-key`):
+  `KEYED_CELL_RE` (`k`, `key`), `configOf` -> non-enumerable `config.key`, `withKeyCells`/`linesWithKey`, `keyValueOf`, `duplicateKeys`,
+  `duplicateKeysNotice`, `markKeyCells`, `showKeyMarks`, `addKeyItems`, `applyWidgetKeyMarks`, lazy `data.dups` in `widgetOf`,
+  `keyCheckOnLeavePlugin` (registered after `resortOnLeavePlugin`), `.tf-key-mark`/`.tf-key-dup`, help and AI texts, README section
+  "Primary key columns are checked for unique rows" with "Why keyed cells have a colon".
+  PK6 fixed on the way: `withFilterRows` treats rows with sort or key cells beside filter cells as filter rows.
+  `npm test` 289 passed (`test/primary-key.test.js`, 12 tests).
+  Run one passed 2026-12-06 18:54 by CDP probe `obsidian-cdp-primary-key.js` (AI root probes, `-Clicks 2`, note `TestVault/Table-Fields-Key-Probe.md`):
+  6 of 6 steps: Live Preview marks 🔑1 🔑2 and 4 marked cells, hand edit plus leave gives the notice
+  "2 duplicate keys (Code, Date)" with rows 1, 4 and 2, 3, unique keys give no notice and no marks, LP header menu
+  "Primary key: add as column 3" (real click), Reading view marks of a 3-column duplicate, RV menu "Remove primary key" (real click) removes the row.
+  README tables of the new section not padded with `bse md-pad-tables --tabs` (precedent above: it would re-pad the older README tables).
+  Not yet redeployed into the 24 vaults (`Deploy-TableFields.ps1`); TestVault has it through its junction.
+
 ## Next
+
+0c. (50%) Primary key runs two and three: the next two real uses (a `__k:` table edited by hand and left, a key set from the header menu),
+   recorded here with date and result; any error restarts at run one. Redeploy first.
 
 0b. (50%) Json, object and list runs two and three: the next two real uses (a typed list or an object column in a note),
    recorded here with date and result; any error restarts at run one.

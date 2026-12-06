@@ -226,8 +226,8 @@ function isTypeCells(cells) {
 // A keyed config row cell without its mark: `unit:ms`, `scale:1000`, or a filter cell `h:<token>`,
 // `s:<token>` (`hide:` / `show:` the long names; a space after the colon is read), the freeze
 // cell `f:<rows>` (plan table-sticky-rows-columns, SP5), or a sort cell `o:<level>` / `o:<level>d`
-// (`order:` the long name; CF30).
-const KEYED_CELL_RE = /^(unit|scale|hide|show|h|s|f|order|o):(.*)$/i;
+// (`order:` the long name; CF30), or a primary key cell `k:<n>` (`key:` the long name; PK1).
+const KEYED_CELL_RE = /^(unit|scale|hide|show|h|s|f|order|o|key|k):(.*)$/i;
 
 // The value of a sort cell without key: the level (1 = Sort by, 2 = first Then by, ...) and an
 // optional a (ascending, the default) or d (descending).
@@ -250,10 +250,12 @@ function withFilterFields(col) {
 
 // The column config from the header row, the type cells, the option rows' cells and the keyed
 // rows' cells (`unit:<u>`, `scale:<number>`; one config row per key; `h:` / `s:` filter tokens;
-// `f:<rows>` the freeze, see withFreeze; `o:<level>[d]` the sort keys, see withSort).
+// `f:<rows>` the freeze, see withFreeze; `o:<level>[d]` the sort keys, see withSort; `k:<n>` the
+// primary key, see withKey).
 function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 	let freeze = null;
 	const sortCells = [];
+	const keyCells = [];
 	const cols = headerCells.map((name, i) => withListSpec(withFilterFields({
 		name: unescapePipes(name),
 		type: fieldType(typeCells[i]) || "text",
@@ -286,6 +288,10 @@ function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 				if (s) {
 					sortCells.push({ col: i, level: Number(s[1]), descending: s[2].toLowerCase() === "d" });
 				}
+			} else if (m[1].toLowerCase() === "k" || m[1].toLowerCase() === "key") {
+				if (/^\d+$/.test(value)) {
+					keyCells.push({ col: i, level: Number(value) });
+				}
 			} else if (m[1].toLowerCase() === "unit") {
 				cols[i].unit = value === "" ? null : value;
 			} else {
@@ -293,7 +299,7 @@ function configOf(headerCells, typeCells, optionRows, keyedRows = []) {
 			}
 		});
 	}
-	return withSort(withFreeze({ id: null, version: "1", cols }, freeze), sortKeysOf(sortCells));
+	return withKey(withSort(withFreeze({ id: null, version: "1", cols }, freeze), sortKeysOf(sortCells)), keyColsOf(keyCells));
 }
 
 // Gives a config its freeze: { cols, rows } from the table's `__f:<rows>` cell (the columns through
@@ -320,6 +326,24 @@ function sortKeysOf(cells) {
 		.sort((a, b) => a.level - b.level || a.col - b.col)
 		.filter((c) => !seen.has(c.col) && seen.add(c.col))
 		.map((c) => ({ col: c.col, descending: c.descending }));
+}
+
+// Gives a config its primary key: the column indexes of the table's `__k:` cells in key order
+// (PK1), [] without any. Table state like sort: not enumerable.
+function withKey(config, cols) {
+	Object.defineProperty(config, "key", { value: cols || [], writable: true, enumerable: false, configurable: true });
+	return config;
+}
+
+// The key columns of the `__k:` cells found ({ col, level }): ordered by level, then by column; a
+// column counts once (its lowest level). Gaps in the levels (`__k:1`, `__k:3`) only order.
+function keyColsOf(cells) {
+	const seen = new Set();
+	return cells
+		.slice()
+		.sort((a, b) => a.level - b.level || a.col - b.col)
+		.filter((c) => !seen.has(c.col) && seen.add(c.col))
+		.map((c) => c.col);
 }
 
 // A scale cell as a number, or null when empty or not a finite number.
@@ -397,6 +421,12 @@ function isSortCell(c) {
 	return key === "o" || key === "order";
 }
 
+// Whether a config row cell (as written, with its mark) is a primary key cell `__k:<n>` (PK1).
+function isKeyCell(c) {
+	const key = keyedCellKey(c);
+	return key === "k" || key === "key";
+}
+
 // The document lines with the freeze of table t set: every `__f:` cell becomes `-`, then, unless col
 // is null, `__f:<rows>` goes into column col of the first keyed row whose cell there is blank, or
 // into a new keyed row after the last config row (after the --- row when there is none); a keyed
@@ -412,6 +442,182 @@ function withFreezeCell(lines, t, col, rows) {
 function withSortCells(lines, t, keys) {
 	const place = (keys || []).map((k, i) => ({ col: k.col, text: CONFIG_MARK + "o:" + (i + 1) + (k.descending ? "d" : "") }));
 	return withKeyedCells(lines, t, isSortCell, place);
+}
+
+// The document lines with the primary key of table t set (PK5): every `__k:` cell becomes `-`, then
+// column cols[i] gets `__k:<i+1>`, placed as withFreezeCell places its cell; [] removes the key.
+function withKeyCells(lines, t, cols) {
+	const place = (cols || []).map((col, i) => ({ col, text: CONFIG_MARK + "k:" + (i + 1) }));
+	return withKeyedCells(lines, t, isKeyCell, place);
+}
+
+// withKeyCells, tab padded when `pad`; same shape as linesWithFreeze.
+function linesWithKey(lines, t, cols, pad) {
+	let next = withKeyCells(lines, t, cols);
+	const to = t.lastRowLine + next.length - lines.length;
+	if (pad) {
+		next = tabPadTouchedTables(next, [[t.headerLine, to]]).lines;
+	}
+	return { lines: next, from: t.headerLine, to };
+}
+
+// The value of a key cell as compared for uniqueness (PK3): trimmed; int, float, currency,
+// percentage and timespan cells by their number, boxes by ticked or not, every other cell (dates
+// included) as text, case-sensitive; an empty cell is the value "" (PK2). `numeric`: an untyped
+// column whose filled cells are all numbers (as sortTableRows reads it). The prefixes keep the text
+// "5" and the number 5 of different columns apart.
+function keyValueOf(raw, col, numeric) {
+	const v = unescapePipes(raw || "").trim();
+	if (v === "") {
+		return "";
+	}
+	const type = col ? col.type : "text";
+	if ((type === "int" || type === "float") && FLOAT_CELL_RE.test(v)) {
+		return "#" + cellNumber(v);
+	}
+	if (type === "currency" || type === "percentage") {
+		const n = Number(v.replace(/[%, ]/g, ""));
+		if (isFinite(n)) {
+			return "#" + n;
+		}
+	}
+	if (type === "timespan") {
+		const s = parseTimespan(v);
+		if (s !== null) {
+			return "#" + s;
+		}
+	}
+	if (type === "checkbox" && CHECKBOX_RE.test(v)) {
+		return isChecked(v) ? "[x]" : "[ ]";
+	}
+	if (numeric && NUMBER_CELL_RE.test(v)) {
+		return "#" + cellNumber(v);
+	}
+	return "=" + v;
+}
+
+// The duplicate primary keys of table t in lines (PK1-PK4): { groups, rows } with groups
+// [{ values, rows }] for each key (the key columns' cells, in key order, as written in the first of
+// its rows) that 2 or more data rows share, rows their data row indexes (0-based, config rows not
+// counted, source order), and rows a Map from each such data row to its group. Hidden (filtered)
+// rows count. null when the table has no key.
+function duplicateKeys(lines, t) {
+	const keyCols = (t.config && t.config.key) || [];
+	if (keyCols.length === 0) {
+		return null;
+	}
+	const configLines = new Set(t.configLines || []);
+	const data = [];
+	for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
+		if (!configLines.has(ln)) {
+			data.push(splitRowCells(lines[ln] || ""));
+		}
+	}
+	const numeric = keyCols.map((i) => {
+		const col = t.config.cols[i];
+		if (col && col.type !== "text") {
+			return false;
+		}
+		const filled = data.map((cells) => unescapePipes(cells[i] || "").trim()).filter((v) => v !== "" && v !== NO_OPTION);
+		return filled.length > 0 && filled.every((v) => NUMBER_CELL_RE.test(v));
+	});
+	const byKey = new Map();
+	data.forEach((cells, k) => {
+		const key = JSON.stringify(keyCols.map((i, j) => keyValueOf(cells[i], t.config.cols[i], numeric[j])));
+		const group = byKey.get(key);
+		if (group) {
+			group.push(k);
+		} else {
+			byKey.set(key, [k]);
+		}
+	});
+	const groups = [];
+	const rows = new Map();
+	for (const ks of byKey.values()) {
+		if (ks.length < 2) {
+			continue;
+		}
+		const group = { values: keyCols.map((i) => unescapePipes(data[ks[0]][i] || "").trim()), rows: ks };
+		groups.push(group);
+		ks.forEach((k) => rows.set(k, group));
+	}
+	return { groups, rows };
+}
+
+// A key as text for notices and tooltips (PK4): its values joined by " · ", an empty one "(empty)".
+function keyText(values) {
+	return values.map((v) => (v === "" ? "(empty)" : v)).join(" · ");
+}
+
+// The notice for the duplicate keys of one table (PK4): the key columns, then one line per
+// duplicate key with its data rows (1-based); at most `max` keys, then how many more.
+function duplicateKeysNotice(cols, keyCols, groups, max = 5) {
+	const names = keyCols.map((i) => (cols[i] && cols[i].name) || "?").join(", ");
+	const lines = groups.slice(0, max).map((g) => keyText(g.values) + ": rows " + g.rows.map((k) => k + 1).join(", "));
+	if (groups.length > max) {
+		lines.push("... and " + (groups.length - max) + " more");
+	}
+	return "Table Fields: " + groups.length + " duplicate key" + (groups.length === 1 ? "" : "s") + " (" + names + ")\n" + lines.join("\n");
+}
+
+// Marks the key cells of one rendered data row (PK4): `cells` its td elements by column, k its data
+// row index. A cell of a duplicate key gets tf-key-dup and a tooltip naming the key and its rows.
+function markKeyCells(cells, keyCols, dups, k) {
+	const group = dups ? dups.rows.get(k) : undefined;
+	for (const i of keyCols || []) {
+		const td = cells[i];
+		if (!td) {
+			continue;
+		}
+		if (group) {
+			td.classList.add("tf-key-dup");
+			td.setAttribute("title", "Duplicate key " + keyText(group.values) + " (rows " + group.rows.map((r) => r + 1).join(", ") + ")");
+		} else if (td.classList.contains("tf-key-dup")) {
+			td.classList.remove("tf-key-dup");
+			td.removeAttribute("title");
+		}
+	}
+}
+
+// Shows the key marks in the header cells `ths` (PK5): 🔑 on each key column, with its position
+// from 2 key columns on (🔑1, 🔑2), before the sort mark and the funnel.
+function showKeyMarks(ths, keyCols) {
+	const keys = keyCols || [];
+	Array.from(ths || []).forEach((th, colIndex) => {
+		const at = keys.indexOf(colIndex);
+		let mark = th.querySelector(".tf-key-mark");
+		if (at < 0) {
+			if (mark) mark.remove();
+			return;
+		}
+		if (!mark) {
+			mark = th.ownerDocument.createElement("span");
+			mark.className = "tf-key-mark";
+			th.insertBefore(mark, th.querySelector(".tf-sort-mark") || th.querySelector(".tf-funnel"));
+		}
+		mark.textContent = "🔑" + (keys.length > 1 ? String(at + 1) : "");
+		mark.setAttribute("aria-label", "Primary key" + (keys.length > 1 ? " column " + (at + 1) : ""));
+	});
+}
+
+// The primary key commands of a header's context menu (PK5), in Live Preview and Reading view:
+// write(cols) sets the key columns in key order ([] removes the key).
+function addKeyItems(menu, colIndex, keyCols, write) {
+	const keys = keyCols || [];
+	const at = keys.indexOf(colIndex);
+	if (at < 0) {
+		menu.addItem((item) =>
+			item
+				.setTitle(keys.length === 0 ? "Primary key: this column" : "Primary key: add as column " + (keys.length + 1))
+				.setIcon("key")
+				.onClick(() => write(keys.concat([colIndex])))
+		);
+	} else {
+		menu.addItem((item) => item.setTitle("Primary key: remove this column").setIcon("x").onClick(() => write(keys.filter((c) => c !== colIndex))));
+	}
+	if (keys.length > 1 || (keys.length === 1 && at < 0)) {
+		menu.addItem((item) => item.setTitle("Remove primary key").setIcon("x").onClick(() => write([])));
+	}
 }
 
 // The document lines with the keyed cells of table t that isOld(cell) finds set to `-`, then each
@@ -1409,8 +1615,8 @@ function withFilterRows(lines, t, colIndex, hide, show) {
 	for (let ln = t.headerLine + 2; ln <= t.lastRowLine; ln++) {
 		const config = configLines.has(ln);
 		const cells = splitRowCells(lines[ln]);
-		// A freeze cell may share a filter row (SP5); it is kept and never overwritten.
-		const filter = config && cells.every((c) => isBlankConfigCell(c) || isFilterCell(c) || isFreezeCell(c));
+		// A freeze, sort or key cell may share a filter row (SP5, CF30, PK1); it is kept and never overwritten.
+		const filter = config && cells.every((c) => isBlankConfigCell(c) || isFilterCell(c) || isFreezeCell(c) || isSortCell(c) || isKeyCell(c));
 		rows.push({ text: lines[ln], cells, config, filter, changed: false });
 	}
 	const blankAt = (row) => isBlankConfigCell(row.cells[colIndex] || "");
@@ -1600,6 +1806,7 @@ function resolveTableConfig(lines, headerLine, lastRowLine) {
 		}
 		withFreeze(comment.config, configLines.length > 0 ? keyed.config.freeze : null);
 		withSort(comment.config, configLines.length > 0 ? keyed.config.sort : []);
+		withKey(comment.config, configLines.length > 0 ? keyed.config.key : []);
 		return { config: comment.config, configLines, typeLine: null, marked: false, comment, meta: null };
 	}
 	return null;
@@ -1994,7 +2201,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		// that replaces the table's source lines with our own interactive table widget.
 		// Highest precedence: Obsidian's own table widget replaces the same lines, and for
 		// replace decorations on the same range the higher-precedence source wins.
-		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin, resortOnLeavePlugin, filterRangeFixPlugin, nativePanesPlugin]);
+		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin, resortOnLeavePlugin, keyCheckOnLeavePlugin, filterRangeFixPlugin, nativePanesPlugin]);
 
 		this.addCommand({
 			id: "mark-as-table-fields",
@@ -2082,6 +2289,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 				// Rows the column filters hide (one entry per data row), null while none is filtered.
 				const t = Object.assign({ headerLine: info.lineStart, lastRowLine }, resolved);
 				const visible = config.cols.some(isFiltered) ? visibleDataRows(lines, t) : null;
+				const dups = duplicateKeys(lines, t); // PK4: duplicate key cells are marked
 				let dataRow = 0;
 
 				table.classList.add("tf-table");
@@ -2094,7 +2302,6 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 					if (visible && !visible[dataRow]) {
 						tr.classList.add("tf-filtered");
 					}
-					dataRow++;
 					const cells = Array.from(tr.children).filter((c) => c.tagName === "TD");
 					cells.forEach((td, colIndex) => {
 						const col = config.cols[colIndex];
@@ -2103,6 +2310,8 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 						const source = JSON_TYPES.includes(col.type) ? unescapePipes(splitRowCells(lines[info.lineStart + 2 + rowIndex] || "")[colIndex] || "") : null;
 						this.enhanceCell(td, col, rowIndex, colIndex, el, ctx, source);
 					});
+					markKeyCells(cells, config.key, dups, dataRow);
+					dataRow++;
 				});
 				decorateHeaderCells(table, config);
 				const headerCells = Array.from(table.querySelectorAll("thead th"));
@@ -2124,11 +2333,16 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 							addFreezeItems(menu, colIndex, config.freeze, (c, n) =>
 								this.writeReadingTable(el, ctx, (all, now) => linesWithFreeze(all, now, c, n, activeSettings.tabPadding))
 							);
+							menu.addSeparator();
+							addKeyItems(menu, colIndex, config.key, (cols) =>
+								this.writeReadingTable(el, ctx, (all, now) => linesWithKey(all, now, cols, activeSettings.tabPadding))
+							);
 							menu.showAtMouseEvent(evt);
 						});
 					}
 				});
 				showSortMarks(headerCells, config.sort);
+				showKeyMarks(headerCells, config.key);
 				if (table.parentElement) {
 					showFilterCount(table.parentElement, table, visible);
 				}
@@ -4123,7 +4337,34 @@ function renderWidgetRow(wrap, view, row, k) {
 		fillWidgetCell(wrap, view, td, k, colIndex, cell);
 		tr.appendChild(td);
 	});
+	const keyCols = wrap.tfWidget.data.config.key || [];
+	if (keyCols.length > 0) {
+		wrap.tfKeyed = true;
+		markKeyCells(tr.children, keyCols, wrap.tfWidget.data.dups, k);
+	}
 	return tr;
+}
+
+// Marks the duplicate key cells of every built row of the widget the DOM `wrap` shows now (PK4):
+// a changed cell can make or end a duplicate in another row; marks of a removed key go.
+function applyWidgetKeyMarks(wrap) {
+	const data = wrap.tfWidget.data;
+	const keyCols = data.config.key || [];
+	const tbody = wrap.querySelector("tbody");
+	if (!tbody || (keyCols.length === 0 && !wrap.tfKeyed)) {
+		return; // a table that never had a key has no marks to update
+	}
+	wrap.tfKeyed = keyCols.length > 0;
+	for (let k = 0; k < tbody.rows.length; k++) {
+		const cells = tbody.rows[k].cells;
+		markKeyCells(cells, keyCols, data.dups, k);
+		for (let i = 0; i < cells.length; i++) {
+			if (!keyCols.includes(i) && cells[i].classList.contains("tf-key-dup")) {
+				cells[i].classList.remove("tf-key-dup"); // a column that is no key column any more
+				cells[i].removeAttribute("title");
+			}
+		}
+	}
 }
 
 // Draws (or draws again) the cell of data row k and column colIndex into td; its controls write
@@ -4362,7 +4603,9 @@ class SmartTableWidget extends WidgetType {
 		const headRow = dom.querySelector("thead tr");
 		if (headRow) {
 			showSortMarks(headRow.children, this.data.config.sort); // nor are the sort keys (CF30)
+			showKeyMarks(headRow.children, this.data.config.key); // nor is the primary key (PK5)
 		}
+		applyWidgetKeyMarks(dom); // a changed cell can make or end a duplicate in another row (PK4)
 		return true;
 	}
 	toDOM(view) {
@@ -4440,6 +4683,7 @@ class SmartTableWidget extends WidgetType {
 			htr.appendChild(th);
 		});
 		showSortMarks(htr.children, this.data.config.sort);
+		showKeyMarks(htr.children, this.data.config.key);
 		thead.appendChild(htr);
 		table.appendChild(thead);
 
@@ -4526,6 +4770,8 @@ class SmartTableWidget extends WidgetType {
 		menu.addSeparator();
 		if (wrap) {
 			addFreezeItems(menu, colIndex, this.data.config.freeze, (c, n) => writeLiveTable(view, wrap, (lines, t) => linesWithFreeze(lines, t, c, n, false)));
+			menu.addSeparator();
+			addKeyItems(menu, colIndex, this.data.config.key, (cols) => writeLiveTable(view, wrap, (lines, t) => linesWithKey(lines, t, cols, false)));
 			menu.addSeparator();
 		}
 		menu.addItem((i) => i.setTitle("Column: " + col.name).setDisabled(true));
@@ -4668,6 +4914,18 @@ function widgetOf(state, entry, item) {
 				visible = t.config.cols.some(isFiltered) ? visibleDataRows(entry.lines, t) : null;
 			}
 			return visible;
+		},
+	});
+	// The duplicate primary keys (duplicateKeys, PK4), or null while the table has no key.
+	let dups;
+	Object.defineProperty(data, "dups", {
+		enumerable: false,
+		get() {
+			if (dups === undefined) {
+				if (!entry.lines) entry.lines = entry.text.split("\n");
+				dups = duplicateKeys(entry.lines, t);
+			}
+			return dups;
 		},
 	});
 	item.widget = new SmartTableWidget(data);
@@ -4988,6 +5246,67 @@ const resortOnLeavePlugin = ViewPlugin.fromClass(
 	}
 );
 
+// Primary key check on leaving (PK4): a smart table with `__k:` key columns changed by anything but
+// this plugin (typing, Obsidian's table editor, a paste, undo) is checked for duplicate keys once the
+// cursor and the focus have left it; duplicates give one notice per table. Registered after
+// resortOnLeavePlugin, so a re-sort comes first and the rows named are the sorted ones. Ticks and
+// dropdown choices (the plugin's own writes) are not checked on leaving; their marks show at once.
+const keyCheckOnLeavePlugin = ViewPlugin.fromClass(
+	class {
+		constructor(view) {
+			this.view = view;
+			this.dirty = [];
+			this.onFocus = () => this.schedule();
+			view.dom.ownerDocument.addEventListener("focusin", this.onFocus);
+		}
+		update(u) {
+			if (u.docChanged) {
+				this.dirty = this.dirty.map((p) => u.changes.mapPos(p));
+				const own = u.transactions.some((tr) => tr.isUserEvent(TF_PAD) || tr.isUserEvent(TF_WRITE));
+				if (!own) {
+					const tables = smartTablesOf(u.state).tables;
+					u.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+						for (const item of tables) {
+							const key = item.t.config.key;
+							if (key && key.length > 0 && fromB <= item.to && toB >= item.from && !this.dirty.includes(item.from)) {
+								this.dirty.push(item.from);
+							}
+						}
+					});
+				}
+			}
+			if (u.selectionSet || u.focusChanged || u.docChanged) this.schedule();
+		}
+		schedule() {
+			if (this.dirty.length === 0) return;
+			clearTimeout(this.timer);
+			this.timer = setTimeout(() => this.check(), 300);
+		}
+		check() {
+			const state = this.view.state;
+			const active = this.view.dom.ownerDocument.activeElement;
+			const focusIn = (item) => {
+				const native = nativeTableElement(this.view, item);
+				return !!(native && active && native.contains(active));
+			};
+			const { ready, keep } = splitEditedTables(this.dirty, smartTablesOf(state).tables, state.selection.main.head, focusIn);
+			this.dirty = keep;
+			if (ready.length === 0) return;
+			const lines = smartTablesOf(state).text.split("\n");
+			for (const item of ready) {
+				const dups = duplicateKeys(lines, item.t);
+				if (dups && dups.groups.length > 0) {
+					new Notice(duplicateKeysNotice(item.t.config.cols, item.t.config.key, dups.groups), 10000);
+				}
+			}
+		}
+		destroy() {
+			clearTimeout(this.timer);
+			this.view.dom.ownerDocument.removeEventListener("focusin", this.onFocus);
+		}
+	}
+);
+
 /* --- column filters: reversed ranges are written larger bound first (CF21) --- */
 
 // Whether a table has a filter token with a `>` (a range that might be reversed).
@@ -5179,6 +5498,13 @@ function buildUsageMd(img) {
 	"  Equal values keep their order, so sorting by the least important column",
 	"  first and the most important last also sorts by several columns.",
 	"",
+	"## Primary key",
+	"",
+	"Cells __k:1, __k:2, ... in a config row make their columns the table's primary key, in that order",
+	"(right-click a header: Primary key). Once the cursor leaves an edited table, a notice lists the",
+	"keys two or more rows share; their key cells are marked in red. Empty cells count as a value, numbers",
+	"compare by value (5 = 5.0), text is case-sensitive.",
+	"",
 	"## Frozen rows and columns",
 	"",
 	"The header row stays visible while a table scrolls. Right-click a header for Freeze columns up",
@@ -5239,6 +5565,10 @@ const SKILL_TEXT = [
 	"- Sort cells: __o:<level> (ascending) or __o:<level>d (descending) in a config row record the sort",
 	"  levels the user clicked (1 = sort by, 2 = then by, ...); they may share a filter or freeze row.",
 	"  They do not reorder rows by themselves; keep them when editing, and keep the rows' order.",
+	"- Key cells: __k:<n> (__key:<n> the long name) in a config row mark the primary key columns,",
+	"  1 = first key column, 2 = second, ...; they may share a filter, sort or freeze row. Every data row",
+	"  must have a unique combination of the key columns' values (an empty cell is a value too): never",
+	"  add a row whose key another row has already; numbers compare by value, text case-sensitively.",
 	"- All other rows are data rows. Never add a second --- row: Obsidian deletes it.",
 	"Older tables may have the type and option rows unprefixed right after the --- row, ended by a",
 	"row of === or ---, or an HTML comment above the table (<!-- table-fields ... cols: ... -->)",

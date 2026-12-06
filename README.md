@@ -91,7 +91,7 @@ An empty `Type` means `text`; `box` is the checkbox.
 `4.2` with Scale `1000` and Unit `EUR` means 4 200 EUR.
 `Options` are comma separated (`Todo, Doing`; write `\,` for a comma inside an option);
 the plugin reads them but writes options only as `__` option rows.
-Option rows (and keyed rows `__unit:ms`, `__scale:1000`, one row per key) in the data table work as in Option 1,
+Option rows (and keyed rows `__unit:ms`, `__scale:1000`, one row per key; filter, sort, freeze and [primary key](#primary-key-columns-are-checked-for-unique-rows) cells) in the data table work as in Option 1,
 without a type row:
 
 ```markdown
@@ -390,6 +390,75 @@ The cell may share a row with filter or unit cells.
 - **Sticky mode**: **Pane** (default) gives a table taller than the pane its own scrollbars, with header, frozen rows and columns kept inside it;
   **Pinned** keeps the note scrolling as usual and holds the header (and frozen rows) at the top of the note while the table passes.
 - **Pane height**: the largest height of a pane in % of the window, default 80.
+
+## Primary key columns are checked for unique rows 
+
+Like a database table, a table can name the columns whose values identify a row,
+its **primary key**, with `__k:` cells in a config row:
+
+    | Code   | Date       | Hours   |
+    | ------ | ---------- | ------: |
+    | __text | __date     | __float |
+    | __k:1  | __k:2      | -       |
+    | C001   | 2026-03-01 | 5       |
+    | C002   | 2026-03-02 | 3       |
+    | C002   | 2026-03-02 | 1       |
+
+`__k:1` in Code and `__k:2` in Date make (Code, Date) the key, Code first:
+2 rows may share a Code or a Date, but not both.
+The rows 2 and 3 above share the key `C002 · 2026-03-02`.
+
+- `__k:<n>` gives the column's position in the key, 1 for the first; the long name `__key:<n>` is read too.
+  A key cell may share a config row with filter, sort or freeze cells.
+- Right-click a header (Live Preview and Reading view) for **Primary key: this column**,
+  **Primary key: add as column 2** (3, ...), **Primary key: remove this column** and **Remove primary key**;
+  the menu renumbers the `__k:` cells.
+  Each key column's header shows 🔑, with its position from 2 key columns on (`Code 🔑1`, `Date 🔑2`).
+- **Once the cursor leaves a table you edited** (source mode, Live Preview, Obsidian's table editor),
+  a notice lists each key that 2 or more rows share, with their data row numbers:
+
+      Table Fields: 1 duplicate key (Code, Date)
+      C002 · 2026-03-02: rows 2, 3
+
+- **The key cells of those rows are marked in red** in Live Preview and Reading view, at once and after every change,
+  with a tooltip naming the key and its rows.
+  A tick or a dropdown choice in the rendered table updates the marks but gives no notice.
+- Rows a filter hides count too.
+
+When two key values are equal:
+
+| Column type | Equal | Different |
+| --- | --- | --- |
+| __text | __text | __text |
+| `int`, `float`, `currency`, `percentage`, `timespan` | `5` and `5.0` (by value) | `5` and `6` |
+| a text column whose cells are all numbers | `7` and `7.0` | |
+| text, `date`, `select` and all others | `Abc` and ` Abc ` (trimmed) | `Abc` and `abc` (case-sensitive) |
+| any | 2 empty cells (empty is a value) | an empty cell and `-` |
+
+The check only reports; it never changes or reorders a row.
+
+### Why keyed cells have a colon 
+
+All keyed cells write their key, a colon and the value: `__k:1`, `__o:2d`, `__h:Done`, `__f:2`, `__unit:ms`.
+
+- **It reads as key and value**, like `key: value` in YAML front matter.
+  Without it the reader has to know where the key ends: `__o2d`, `__h4>2`, `__f2`.
+- **It tells keyed cells from option cells.**
+  An option cell is `__` and the option itself (`__Done`), so `__hDone` could be the option *hDone*;
+  `__h:Done` can only be the filter.
+  Long and short names stay apart too: `__hide` is a key name, `__h:ide` hides the value *ide*.
+- **It costs 1 character in 1 cell.**
+  With [tab padding](#tab-padding-keeps-tables-small-and-aligned-in-elastic-tabstop-editors) every cell ends at its own tab,
+  so a longer cell never pads the other rows: the tabs cut the column in every other row.
+  With space padding a cell 1 character wider than the rest of its column would add 1 space to every row of that column,
+  but a keyed cell is rarely the widest: `__k:1` has 5 characters, the type cells `__text` 6 and `__float` 7.
+
+| Padding | Rows | Cost of the colon in `__k:1` |
+| --- | --: | --- |
+| __text | __int | __text |
+| tabs | 100 | 1 byte, in the key row only |
+| spaces, the column's widest cell is longer than `__k:1` | 100 | 1 byte, in the key row only |
+| spaces, `__k:1` is the column's widest cell | 100 | 104 bytes: the colon and 1 more space in each of the 103 other rows (header, `---`, type row, data) |
 
 ## Tab padding keeps tables small and aligned in elastic-tabstop editors
 
