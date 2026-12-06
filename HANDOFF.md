@@ -1,10 +1,20 @@
 # Handoff
 
-State 2026-11-29, branch `type-rows`, last code commit 9bd73c3.
+State 2026-12-06, branch `type-rows` (remote `originMH`), last code commit 8ab1503 (json, object and list columns), working tree clean.
 Plans, decisions and verification steps live in the AI root (kept out of this repo so they do not travel upstream; drop this file before a PR):
-`skills/ByteSafeEdit/plans/table-column-filters.md` (status `verifying`, run one passed) with `DECISIONS.md#table-column-filters` (CF1-CF29),
-`skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` (status `verifying`) with `DECISIONS.md#table-sticky-rows-columns` (SP1-SP10).
+`skills/ByteSafeEdit/plans/table-column-filters.md` (status `verifying`, run one passed) with `DECISIONS.md#table-column-filters` (CF1-CF31),
+`skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` (status `verifying`) with `DECISIONS.md#table-sticky-rows-columns` (SP1-SP10);
+built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
+In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
+Obsidian was started 2026-12-06 13:50 with `--remote-debugging-port=9222` (TestVault open), so the CDP probes connect until it is restarted.
+
+## Open questions to the user (asked 2026-12-06, not answered)
+
+- TestVault holds `review-syntax-sample 1.md`, probably an accidental duplicate of `review-syntax-sample.md`: delete it in one commit, or keep it.
+- Markdown rule 6.4 ([L28](../../../_/_AI/skills/ByteSafeEdit/plans/DECISIONS.md#L28)) wants a `__` type row in every table written or edited:
+  the two older tables in README "## Column sorting" (Click table, `__o:` example) have none; the new "List columns" table has one.
+  Add type rows to the two older tables, or leave them (GitHub shows the type row as an ordinary row).
 
 ## Intent (user's words)
 
