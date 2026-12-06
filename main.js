@@ -4469,7 +4469,10 @@ const resortOnLeavePlugin = ViewPlugin.fromClass(
 		update(u) {
 			if (u.docChanged) {
 				this.dirty = this.dirty.map((p) => u.changes.mapPos(p));
-				const own = u.transactions.some((tr) => tr.isUserEvent(TF_PAD) || tr.isUserEvent(TF_WRITE));
+				// Undo and redo never re-sort: Ctrl+Z after an automatic re-sort must stay undone.
+				const own = u.transactions.some(
+					(tr) => tr.isUserEvent(TF_PAD) || tr.isUserEvent(TF_WRITE) || tr.isUserEvent("undo") || tr.isUserEvent("redo")
+				);
 				if (activeSettings.autoResort !== false && !own) {
 					const tables = smartTablesOf(u.state).tables;
 					u.changes.iterChangedRanges((fromA, toA, fromB, toB) => {

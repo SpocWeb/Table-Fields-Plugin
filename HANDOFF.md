@@ -59,14 +59,15 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
   (non-enumerable `config.sort`, placed by `withKeyedCells` like `__f:`), header marks ↑1 ↓2; every sort now writes `__o:` cells.
   Re-apply: command `reapply-sort` (whole note), header menus, popup button, and `resortOnLeavePlugin` (setting `autoResort`, default on).
   `npm test` 252 passed; the Reading view test fakes now share `test/fake-reading-table.js` (the 4 `enhanceTables error` log lines are gone).
-  Deployed 2026-12-06 11:30 into 24 vaults, 0 not verified. Not yet seen in Obsidian: run one pending.
+  Run one passed 2026-12-06 by CDP probe (`obsidian-cdp-multisort.js` in the AI root probes, note `TestVault/Table-Fields-MultiSort-Probe.md`):
+  plain, Shift- and Ctrl-click (real clicks), `__o:` row, header marks ↑1 ↓2, auto re-sort of a typed row, one undo reverts it and stays
+  (undo/redo never re-sort, fixed during run one), header menu item, popup Re-apply in both views, the command in Reading view with its notice.
+  Redeployed 2026-12-06 11:53 into 24 vaults, 0 not verified.
 
 ## Next
 
-0a. (100%) Run one of multi-sort and re-apply sort in TestVault (Obsidian with `--remote-debugging-port=9222` for a CDP probe, or by hand):
-   plain click, Shift- and Ctrl-click (new level, flip a level), header marks, `__o:` row written; add a row by hand and leave the table
-   (auto re-sort, Ctrl+Z), the command, the header menu item and the popup button in Live Preview and Reading view.
-   Runs two and three: the next two real uses, recorded here with date and result.
+0a. (50%) Multi-sort and re-apply sort runs two and three: the next two real uses (a Shift-click sort, a row added and the table left),
+   recorded here with date and result; any error restarts at run one.
 
 0. (100%) Run one of the combo column: TestVault section 9 in Live Preview and Reading view (type `ber ma`, Enter, Shift+Enter, Esc, a click);
    then Insert table in TestVault shows the Combo column.
