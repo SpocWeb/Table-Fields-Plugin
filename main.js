@@ -499,7 +499,7 @@ function keyValueOf(raw, col, numeric) {
 			return "#" + s;
 		}
 	}
-	if (type === "checkbox" && CHECKBOX_RE.test(v)) {
+	if (type === "checkbox" && isCheckboxCell(v)) {
 		return isChecked(v) ? "[x]" : "[ ]";
 	}
 	if (numeric && NUMBER_CELL_RE.test(v)) {
@@ -2015,8 +2015,23 @@ function metaWithType(lines, meta, name, typeText) {
 
 const CHECKBOX_RE = /^\[[ xX]\]$/;
 
+// ST115 (NET plan textdb-type-rows step 20b): a checkbox cell also reads the TextDb spellings, `x`/`X`
+// ticked and `_` unticked; a toggle keeps the cell's family (`_` <-> `x`, `[ ]` <-> `[x]`).
+function isCheckboxCell(raw) {
+	const t = (raw || "").trim();
+	return CHECKBOX_RE.test(t) || /^[xX_]$/.test(t);
+}
+
 function isChecked(raw) {
-	return /^\[[xX]\]$/.test(raw.trim());
+	return /^(\[[xX]\]|[xX])$/.test(raw.trim());
+}
+
+// The text of a checkbox cell after a toggle, in the spelling family of its old text.
+function checkboxCellText(raw, checked) {
+	if (/^[xX_]$/.test((raw || "").trim())) {
+		return checked ? "x" : "_";
+	}
+	return checked ? "[x]" : "[ ]";
 }
 
 // Index of the next run of exactly n backticks at or after `from`, or -1.
@@ -2514,7 +2529,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 				break;
 			}
 			case "checkbox": {
-				if (!CHECKBOX_RE.test(raw)) return;
+				if (!isCheckboxCell(raw)) return;
 				const input = td.createEl("input", { type: "checkbox" });
 				input.checked = isChecked(raw);
 				input.classList.add("tf-checkbox");
@@ -2524,7 +2539,7 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 				// The element owns its listener: registerDomEvent would keep one per cell until unload.
 				input.addEventListener("change", () => {
 					this.rememberTickedRow(td, el, ctx, rowIndex);
-					this.writeBackCell(el, ctx, rowIndex, colIndex, input.checked ? "[x]" : "[ ]");
+					this.writeBackCell(el, ctx, rowIndex, colIndex, checkboxCellText(raw, input.checked));
 				});
 				break;
 			}
@@ -3617,7 +3632,7 @@ function compareCellValues(a, b, col) {
 		const tb = parseTimespan(b);
 		if (ta !== null && tb !== null) return ta - tb;
 	}
-	if (type === "checkbox" && CHECKBOX_RE.test(a) && CHECKBOX_RE.test(b)) return isChecked(a) - isChecked(b);
+	if (type === "checkbox" && isCheckboxCell(a) && isCheckboxCell(b)) return isChecked(a) - isChecked(b);
 	if ((type === "select" || type === "combo") && col.options && col.options.length) {
 		const rank = (v) => (col.options.includes(v) ? col.options.indexOf(v) : col.options.length);
 		const diff = rank(a) - rank(b);
@@ -3908,7 +3923,7 @@ function checkListItem(item, itemType, options, parse = parseYaml) {
 		case "timespan":
 			return parseTimespan(item) !== null ? { ok: true, value: item } : bad("a timespan (h:mm:ss or PT1H30M)");
 		case "checkbox":
-			return CHECKBOX_RE.test(item) ? { ok: true, value: isChecked(item) } : bad("a box ([x] or [ ])");
+			return isCheckboxCell(item) ? { ok: true, value: isChecked(item) } : bad("a box ([x] or [ ])");
 		case "select": {
 			const value = unquoteItem(item, parse);
 			return (options || []).includes(value) ? { ok: true, value } : bad("an option");
@@ -4164,12 +4179,12 @@ function renderWidgetCell(td, col, cell, view, md, resolve = null, valuesOf = nu
 	};
 	switch (col.type) {
 		case "checkbox": {
-			if (!CHECKBOX_RE.test(raw)) { td.textContent = raw; return; }
+			if (!isCheckboxCell(raw)) { td.textContent = raw; return; }
 			const input = td.createEl("input", { type: "checkbox" });
 			input.checked = isChecked(raw);
 			input.classList.add("tf-checkbox");
 			td.classList.add("tf-cell-center");
-			input.addEventListener("change", () => write(input.checked ? "[x]" : "[ ]"));
+			input.addEventListener("change", () => write(checkboxCellText(raw, input.checked)));
 			break;
 		}
 		case "select": {
