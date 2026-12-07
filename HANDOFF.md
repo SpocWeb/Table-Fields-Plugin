@@ -44,6 +44,7 @@ Obsidian was started again 2026-12-06 18:52 with `--remote-debugging-port=9222` 
 
 ## State
 
+- checkbox spellings x/X/_ (ST115, step 20b) in aa86e4c, `node --test` 300 pass; not deployed to any vault. 
 - TypeChar aliases and bare `_` (ST75, ST77, NET plan textdb-type-rows step 20) in ff28929, `node --test` 296 pass; not deployed to any vault. 
 - Sticky panes built and probed: spec 16dac4e, P1 01e8c7c, P2-P6 9bd73c3; `npm test` 218 tests, 0 failed, none pending.
   Settled: both modes by setting `stickyMode` (pane default, pinned; SP4, SP7), the keyed cell `__f:<rows>` in the last frozen column (SP5),
