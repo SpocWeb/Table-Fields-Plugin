@@ -112,6 +112,14 @@ const FIELD_TYPES = ["text", "box", "checkbox", "x", "select", "combo", "date", 
 
 // The item types a list may name after its separator (intent v8, JS5): every scalar type; with
 // select the column's option rows are the allowed items (a multi-select).
+// ST77 (NET plan textdb-type-rows step 20): the TextDb TypeChars that have a plugin type, read as
+// case-sensitive aliases in a type row before the case-insensitive names above; never written
+// (the plugin writes its own names, `5` becomes `__int`). `[` also starts a list spec (`[;float`).
+const TYPECHAR_ALIASES = { "$": "text", "0": "checkbox", B: "int", 3: "int", 4: "int", 5: "int", 6: "int", 7: "currency", 8: "float", 9: "float", D: "date", T: "timespan", J: "json", "{": "object", "[": "list" };
+
+// ST75: a bare `_` cell in a type row is a checkbox (`___`, mark plus `_`, is no type).
+const CHECKBOX_CELL = "_";
+
 const LIST_ITEM_TYPES = ["text", "box", "checkbox", "x", "select", "combo", "date", "currency", "percentage", "%", "timespan", "duration", "time", "int", "float"];
 
 // The list spec of a type name: { sep, item } for `list` (sep ",", item null), `list;` (a separator:
@@ -119,7 +127,7 @@ const LIST_ITEM_TYPES = ["text", "box", "checkbox", "x", "select", "combo", "dat
 // (item a LIST_ITEM_TYPES name, read by fieldType); null for any other name.
 function listSpecOf(name) {
 	const t = unescapePipes((name || "").trim());
-	const m = /^list(?:([^\p{L}\p{N}\s"'\[\]{}])\s*([\p{L}%]*))?$/iu.exec(t);
+	const m = /^(?:list|\[)(?:([^\p{L}\p{N}\s"'\[\]{}])\s*([\p{L}%]*))?$/iu.exec(t);
 	if (!m) {
 		return null;
 	}
@@ -132,7 +140,7 @@ function listSpecOf(name) {
 
 // Whether a type cell without its mark names a type: a FIELD_TYPES name or a list spec.
 function isFieldTypeName(text) {
-	return FIELD_TYPES.includes((text || "").toLowerCase()) || listSpecOf(text) !== null;
+	return Object.hasOwn(TYPECHAR_ALIASES, text || "") || FIELD_TYPES.includes((text || "").toLowerCase()) || listSpecOf(text) !== null;
 }
 
 // Gives a list column its spec `col.list` from the written type name (only list columns get one,
@@ -146,8 +154,12 @@ function withListSpec(col, typeName) {
 
 // The internal type of a written type name: lower case, short names read as their type.
 function fieldType(name) {
-	const t = (name || "").trim().toLowerCase();
-	if (t.startsWith("list") && listSpecOf(t) !== null) {
+	const raw = (name || "").trim();
+	if (Object.hasOwn(TYPECHAR_ALIASES, raw)) {
+		return TYPECHAR_ALIASES[raw];
+	}
+	const t = raw.toLowerCase();
+	if ((t.startsWith("list") || t.startsWith("[")) && listSpecOf(t) !== null) {
 		return "list";
 	}
 	return t === "box" || t === "x" ? "checkbox" : t === "duration" || t === "time" ? "timespan" : t === "%" ? "percentage" : t;
@@ -191,18 +203,18 @@ function isBlankConfigCell(c) {
 // at least one starting with it.
 function isMarkedRow(line) {
 	const cells = splitRowCells(line || "");
-	return cells.some((c) => c.startsWith(CONFIG_MARK)) && cells.every((c) => isBlankConfigCell(c) || c.startsWith(CONFIG_MARK));
+	return cells.some((c) => c.startsWith(CONFIG_MARK)) && cells.every((c) => isBlankConfigCell(c) || c === CHECKBOX_CELL || c.startsWith(CONFIG_MARK));
 }
 
 // The cells of a config row without the mark (blank cells become empty).
 function unmarkedCells(line) {
-	return splitRowCells(line).map((c) => (c.startsWith(CONFIG_MARK) ? c.slice(CONFIG_MARK.length).trim() : isBlankConfigCell(c) ? "" : c));
+	return splitRowCells(line).map((c) => (c.startsWith(CONFIG_MARK) ? c.slice(CONFIG_MARK.length).trim() : isBlankConfigCell(c) || c === CHECKBOX_CELL ? "" : c));
 }
 
 // The type names of a config row read as type row: a lone CONFIG_MARK is the shortcut for box,
 // a blank cell means text.
 function typeCellsOf(line) {
-	return splitRowCells(line).map((c) => (c === CONFIG_MARK ? "box" : c.startsWith(CONFIG_MARK) ? c.slice(CONFIG_MARK.length).trim() : isBlankConfigCell(c) ? "" : c));
+	return splitRowCells(line).map((c) => (c === CONFIG_MARK || c === CHECKBOX_CELL ? "box" : c.startsWith(CONFIG_MARK) ? c.slice(CONFIG_MARK.length).trim() : isBlankConfigCell(c) ? "" : c));
 }
 
 // A type as written into a type row: its short name prefixed (`__x`, `__%`, `__time`, `__date`).

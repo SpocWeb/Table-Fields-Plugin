@@ -121,6 +121,9 @@ Columns of Runs:
 
 复选框列可以写成 `box` 或 `checkbox`，两者含义相同。在类型行里，单独一个 `__` 是 `__box` 的简写，
 所以 `__`、`__box` 和 `__checkbox` 是等价的。类型行里的空单元格表示 `text`。
+类型行里不带 `__` 标记的单独 `_` 单元格同样表示复选框；`___` 不是类型。类型行至少要有一个 `__` 单元格，因此只含 `_`、`-` 和空单元格的数据行仍是数据。 
+插件还会把 TextDb 的类型字符当作类型行里的别名来读取（区分大小写，只读，从不写入；`__5` 会被改写为 `__int`）： 
+`$` text，`0` 复选框，`B 3 4 5 6` int，`7` currency，`8 9` float，`D` date，`T` timespan，`J` json，`{` object，`[` list（也可写 `[;float`）。 
 
 ![右键列头即可选择这一列的 Table Fields 类型。](assets/readme/02-field-type-menu.png)
 

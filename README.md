@@ -128,6 +128,9 @@ in the type row means `text`.
 Two more short names: `%` for `percentage` and `time` for `timespan` (`duration` is read too).
 The plugin writes the short names `__x`, `__%` and `__time` (and `x`, `%`, `time` in a metadata table);
 the long names keep working.
+In a type row a bare `_` cell (without the `__` mark) is a checkbox too; `___` is no type. A row needs at least one `__` cell to be read as a type row, so a data row of only `_`, `-` and empty cells stays data. 
+The plugin also reads the TextDb type characters as aliases in a type row (case-sensitive, read only, never written; `__5` is rewritten as `__int`): 
+`$` text, `0` checkbox, `B 3 4 5 6` int, `7` currency, `8 9` float, `D` date, `T` timespan, `J` json, `{` object, `[` list (also `[;float`). 
 
 ![Right-click a column header to choose its Table Fields type.](assets/readme/02-field-type-menu.png)
 
