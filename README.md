@@ -132,6 +132,9 @@ In a type row a bare `_` cell (without the `__` mark) is a checkbox too; `___` i
 In a box cell `x` and `X` (ticked) and `_` (unticked) are read beside `[x]` and `[ ]`; a click keeps the cell's spelling (`_` becomes `x`, `[ ]` becomes `[x]`). 
 The plugin also reads the TextDb type characters as aliases in a type row (case-sensitive, read only, never written; `__5` is rewritten as `__int`): 
 `$` text, `0` checkbox, `B 3 4 5 6` int, `7` currency, `8 9` float, `D` date, `T` timespan, `J` json, `{` object, `[` list (also `[;float`). 
+The type row is the 1st `__` row whose cells are all type names, so keep it above the option rows (the plugin writes it there): 
+an option row of only aliases or type names (`| __B | __D |`, `| __date | __text |`) above it, 
+or in a table typed only by a metadata table, is read as the type row (NET stx-tables ST126). 
 
 ![Right-click a column header to choose its Table Fields type.](assets/readme/02-field-type-menu.png)
 
