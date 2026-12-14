@@ -17,7 +17,7 @@ const { loadPlugin } = require("./load-plugin");
 const ctx = loadPlugin();
 const { findSmartTables, parseTableAddress, lookupTablesOf, typedCellValue, lookupIn, rowsIn, dataviewFunctions } = ctx;
 const plain = (x) => JSON.parse(JSON.stringify(x));
-const P2 = { skip: "pending: plan table-lookup P2" };
+const P2 = {};
 
 const RATES = [
 	"# Rates",

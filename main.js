@@ -556,14 +556,18 @@ function duplicateKeys(lines, t) {
 	return { groups, rows };
 }
 
-// ---- table lookup (plan table-lookup, AI root skills/ByteSafeEdit/plans/table-lookup.md, LK1-LK17) ----
+// ---- table lookup (plan table-lookup, AI root skills/ByteSafeEdit/plans/table-lookup.md, LK1-LK19) ----
 // Pure helpers behind TableFields.lookup / TableFields.rows and the Dataview functions tableFields / tableRows.
 // Every failure throws an Error whose message starts with "Table Fields lookup:" (LK13).
 
 // Splits a table address (LK3): "Note#name" -> { note: "Note", name: "name", block: false },
 // "Note#^name" -> block true, "#name" -> note "" (the calling note). Throws on any other form.
 function parseTableAddress(address) {
-	throw new Error("pending: plan table-lookup P2");
+	const m = /^([^#]*)#(\^?)([^#^][^#]*)$/.exec(typeof address === "string" ? address : "");
+	if (!m) {
+		throw new Error("Table Fields lookup: address must be Note#name or Note#^name, got " + address);
+	}
+	return { note: m[1], name: m[3], block: m[2] === "^" };
 }
 
 // Every table of a note's text with its names (LK3): [{ anchor, block, table }], anchor from
@@ -572,34 +576,172 @@ function parseTableAddress(address) {
 // block from a line `^x` alone after the table, each null when missing; table as findSmartTables returns
 // it, or for a plain table without config the same shape with text columns. Tables in code fences are skipped.
 function lookupTablesOf(text) {
-	throw new Error("pending: plan table-lookup P2");
+	const lines = text.split("\n");
+	const out = [];
+	let fence = null;
+	for (let i = 0; i < lines.length; i++) {
+		const fm = lines[i].match(/^\s*(`{3,}|~{3,})/);
+		if (fm) {
+			if (fence === null) fence = fm[1][0];
+			else if (fm[1][0] === fence) fence = null;
+			continue;
+		}
+		if (fence !== null) continue;
+		if (!lines[i].includes("|") || !isDelimiterRow(lines[i + 1])) continue;
+		if (i > 0 && lines[i - 1].trim() !== "" && lines[i - 1].includes("|")) continue; // not a header
+		const lastRowLine = lastTableRow(lines, i);
+		const headerCells = splitRowCells(lines[i]);
+		const startLine = i;
+		i = lastRowLine; // continue scanning after this table
+		if (metaColumns(headerCells)) {
+			continue; // a metadata table describes columns, it is no lookup table
+		}
+		const resolved = resolveTable(lines, startLine, lastRowLine);
+		const table = Object.assign({ headerLine: startLine, lastRowLine }, resolved || { config: configOf(headerCells, [], []), configLines: [], typeLine: null, marked: false, comment: null, meta: null });
+		// The title line: the first non-blank line above the table (above its config comment), if it is no table row.
+		let above = (table.comment ? table.comment.start : startLine) - 1;
+		while (above >= 0 && lines[above].trim() === "") above--;
+		const anchor = above >= 0 && !lines[above].includes("|") ? /<a id="([^"]+)"><\/a>\s*:?\s*$/.exec(lines[above]) : null;
+		let below = lastRowLine + 1;
+		while (below < lines.length && lines[below].trim() === "") below++;
+		const block = below < lines.length ? /^\^([A-Za-z0-9-]+)\s*$/.exec(lines[below]) : null;
+		out.push({ anchor: anchor ? anchor[1] : null, block: block ? block[1] : null, table, lines });
+	}
+	return out;
 }
 
 // The value of one cell as a lookup returns it (LK11): int, float, currency, percentage and an untyped
 // column of numbers (`numeric`) as numbers, checkbox as true/false, empty or "-" as null, all else trimmed
 // text with \| unescaped.
 function typedCellValue(raw, col, numeric) {
-	throw new Error("pending: plan table-lookup P2");
+	const v = unescapePipes(raw || "").trim();
+	if (v === "" || v === NO_OPTION) {
+		return null;
+	}
+	const type = col ? col.type : "text";
+	if ((type === "int" || type === "float") && FLOAT_CELL_RE.test(v)) {
+		return cellNumber(v);
+	}
+	if (type === "currency" || type === "percentage") {
+		const n = Number(v.replace(/[%, ]/g, ""));
+		if (isFinite(n)) {
+			return n;
+		}
+	}
+	if (type === "checkbox" && isCheckboxCell(v)) {
+		return isChecked(v);
+	}
+	if (numeric && NUMBER_CELL_RE.test(v)) {
+		return cellNumber(v);
+	}
+	return v;
+}
+
+// The data rows of a lookup table entry: { cells, numeric } with cells the split cells of each data row
+// (config rows left out, filtered rows kept) and numeric per column as duplicateKeys computes it: an
+// untyped column whose filled cells are all numbers.
+function lookupDataOf(entry) {
+	const { table, lines } = entry;
+	const configLines = new Set(table.configLines || []);
+	const cells = [];
+	for (let ln = table.headerLine + 2; ln <= table.lastRowLine; ln++) {
+		if (!configLines.has(ln)) {
+			cells.push(splitRowCells(lines[ln] || ""));
+		}
+	}
+	const numeric = table.config.cols.map((col, i) => {
+		if (col.type !== "text") {
+			return false;
+		}
+		const filled = cells.map((row) => unescapePipes(row[i] || "").trim()).filter((v) => v !== "" && v !== NO_OPTION);
+		return filled.length > 0 && filled.every((v) => NUMBER_CELL_RE.test(v));
+	});
+	return { cells, numeric };
+}
+
+// The entry of tables that where.address names, or an error naming the note and how to name a table (LK3, LK13).
+function lookupEntryOf(tables, where) {
+	const a = parseTableAddress(where.address);
+	const entry = tables.find((t) => (a.block ? t.block === a.name : t.anchor === a.name));
+	if (!entry) {
+		throw new Error("Table Fields lookup: no table #" + (a.block ? "^" : "") + a.name + " in " + where.path + "; a table needs <a id=\"" + a.name + "\"></a> at the end of its title line or ^" + a.name + " after it");
+	}
+	return entry;
+}
+
+// One data row as an object keyed by header name, typed (LK11).
+function lookupRowObject(entry, data, row) {
+	const out = {};
+	entry.table.config.cols.forEach((col, i) => {
+		out[col.name] = typedCellValue(row[i], col, data.numeric[i]);
+	});
+	return out;
 }
 
 // Looks up one row of the named table in tables (from lookupTablesOf) by key (LK5, LK9, LK11, LK13):
 // where = { address, path } names the table and its note for messages; key a value, or an array in key order;
 // column a header name, or undefined for the whole row as an object; options.default returned for a missing key.
 function lookupIn(tables, where, key, column, options) {
-	throw new Error("pending: plan table-lookup P2");
+	const entry = lookupEntryOf(tables, where);
+	const cols = entry.table.config.cols;
+	let colIndex = -1;
+	if (column !== undefined && column !== null) {
+		colIndex = cols.findIndex((c) => c.name === column);
+		if (colIndex < 0) {
+			throw new Error("Table Fields lookup: column " + column + " not in " + where.address + "; columns: " + cols.map((c) => c.name).join(", "));
+		}
+	}
+	const configKey = entry.table.config.key || [];
+	const keyCols = configKey.length > 0 ? configKey : [0];
+	const values = Array.isArray(key) ? key : [key];
+	const keyNames = keyCols.map((i) => (cols[i] ? cols[i].name : "?"));
+	if (values.length !== keyCols.length || (keyCols.length > 1 && !Array.isArray(key))) {
+		throw new Error("Table Fields lookup: " + where.address + " has a key of " + keyCols.length + " column" + (keyCols.length === 1 ? "" : "s") + " (" + keyNames.join(", ") + "); pass " + (keyCols.length === 1 ? "a single value" : "an array of " + keyCols.length + " values"));
+	}
+	const data = lookupDataOf(entry);
+	const wanted = JSON.stringify(keyCols.map((i, j) => keyValueOf(String(values[j] === null || values[j] === undefined ? "" : values[j]), cols[i], data.numeric[i])));
+	const found = [];
+	data.cells.forEach((row, k) => {
+		if (JSON.stringify(keyCols.map((i) => keyValueOf(row[i], cols[i], data.numeric[i]))) === wanted) {
+			found.push(k);
+		}
+	});
+	if (found.length === 0) {
+		if (options && "default" in options) {
+			return options.default;
+		}
+		throw new Error("Table Fields lookup: no row with " + keyNames.join(", ") + " = " + values.join(", ") + " in " + where.address + " (" + data.cells.length + " row" + (data.cells.length === 1 ? "" : "s") + "); add a default to allow a missing key");
+	}
+	if (found.length > 1) {
+		const rows = found.map((k) => k + 1);
+		throw new Error("Table Fields lookup: key " + values.join(", ") + " is in rows " + rows.slice(0, -1).join(", ") + " and " + rows[rows.length - 1] + " of " + where.address + "; keys must be unique");
+	}
+	const row = data.cells[found[0]];
+	return colIndex < 0 ? lookupRowObject(entry, data, row) : typedCellValue(row[colIndex], cols[colIndex], data.numeric[colIndex]);
 }
 
 // Every data row of the named table as an object keyed by header name, typed, in table order, rows a
 // filter hides included, config rows never (LK11).
 function rowsIn(tables, where) {
-	throw new Error("pending: plan table-lookup P2");
+	const entry = lookupEntryOf(tables, where);
+	const data = lookupDataOf(entry);
+	return data.cells.map((row) => lookupRowObject(entry, data, row));
 }
 
 // The Dataview functions (LK15, LK19): { tableFields(ctx, address, key, column, dflt), tableRows(ctx, address) },
 // the same functions also as tablefields and tablerows, calling api.lookup / api.rows with
 // { from: ctx.globals.this.file.path } and, for a 4th argument, { default }.
 function dataviewFunctions(api) {
-	throw new Error("pending: plan table-lookup P2");
+	const fromOf = (ctx) => ctx && ctx.globals && ctx.globals.this && ctx.globals.this.file ? ctx.globals.this.file.path : undefined;
+	const tableFields = (ctx, address, key, column, dflt) => {
+		const options = { from: fromOf(ctx) };
+		if (dflt !== undefined) {
+			options.default = dflt;
+		}
+		return api.lookup(address, key, column, options);
+	};
+	const tableRows = (ctx, address) => api.rows(address, { from: fromOf(ctx) });
+	return { tableFields, tablefields: tableFields, tableRows, tablerows: tableRows };
 }
 
 // A key as text for notices and tooltips (PK4): its values joined by " · ", an empty one "(empty)".
@@ -2260,6 +2402,91 @@ function overrideCommand(cmd, run) {
 	};
 }
 
+/* ------------------------------ the lookup index ------------------------------ */
+
+// The notes' lookup tables for TableFields.lookup / rows (LK17): a Map from note path to
+// lookupTablesOf entries. On desktop a note not yet indexed is read at once with Node's fs and parsed
+// (0.2 ms, probe P0); on mobile, which has no fs, buildAll fills the index in the background and a note not
+// yet read gives null (the caller answers `...`). onChange is called after a background read.
+class LookupIndex {
+	constructor(app, onChange) {
+		this.app = app;
+		this.onChange = onChange;
+		this.entries = new Map();
+		this.reading = new Set();
+	}
+
+	// The node fs module on desktop, else null.
+	fs() {
+		try {
+			return !this.app.isMobile && typeof window.require === "function" ? window.require("fs") : null;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	has(path) {
+		return this.entries.has(path);
+	}
+
+	// Parses text as the tables of note path and keeps them.
+	set(path, text) {
+		const tables = lookupTablesOf(text.replace(/\r\n/g, "\n"));
+		this.entries.set(path, tables);
+		return tables;
+	}
+
+	// The tables of note path: indexed, else read now on desktop; null when a mobile read is still to come.
+	tablesOf(path) {
+		const known = this.entries.get(path);
+		if (known) {
+			return known;
+		}
+		const fs = this.fs();
+		if (fs) {
+			return this.set(path, fs.readFileSync(this.app.vault.adapter.getFullPath(path), "utf8"));
+		}
+		this.load(path);
+		return null;
+	}
+
+	// Mobile: reads note path in the background, once.
+	async load(path) {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!file || this.reading.has(path)) {
+			return;
+		}
+		this.reading.add(path);
+		try {
+			this.set(path, await this.app.vault.cachedRead(file));
+			this.onChange(path);
+		} finally {
+			this.reading.delete(path);
+		}
+	}
+
+	// Mobile: reads every note whose cached sections hold a table.
+	async buildAll() {
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			const cache = this.app.metadataCache.getFileCache(file);
+			if (cache && (cache.sections || []).some((s) => s.type === "table") && !this.entries.has(file.path)) {
+				await this.load(file.path);
+			}
+		}
+	}
+
+	rename(oldPath, newPath) {
+		if (this.entries.has(oldPath)) {
+			this.entries.set(newPath, this.entries.get(oldPath));
+			this.entries.delete(oldPath);
+		}
+	}
+
+	remove(path) {
+		this.entries.delete(path);
+	}
+}
+
 /* ------------------------------ the plugin ------------------------------ */
 
 module.exports = class MarkdownSmartTablesPlugin extends Plugin {
@@ -2303,10 +2530,123 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		// Settings tab: Usage guide + copy-pasteable AI skill (two sub-tabs).
 		this.addSettingTab(new TableFieldsSettingTab(this.app, this));
 
+		this.loadLookup();
+
 		console.log("[table-fields] loaded (v0.1 spike)");
 	}
 
+	/* --- table lookup (plan table-lookup, LK1-LK19) --- */
+
+	// The API (LK1), the index and its events (LK17), and the Dataview functions (LK15, LK19).
+	loadLookup() {
+		this.lookupIndex = new LookupIndex(this.app, () => this.scheduleLookupRefresh());
+		this.api = {
+			lookup: (address, key, column, options) => this.lookup(address, key, column, options),
+			rows: (address, options) => this.lookupRows(address, options),
+		};
+		window.TableFields = this.api;
+
+		// An indexed note that changes is parsed again from the text the cache saw; open notes with lookups follow.
+		this.registerEvent(this.app.metadataCache.on("changed", (file, data) => {
+			if (this.lookupIndex.has(file.path)) {
+				this.lookupIndex.set(file.path, data);
+				this.scheduleLookupRefresh();
+			}
+		}));
+		this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.lookupIndex.rename(oldPath, file.path)));
+		this.registerEvent(this.app.vault.on("delete", (file) => this.lookupIndex.remove(file.path)));
+		if (!this.lookupIndex.fs()) {
+			this.app.workspace.onLayoutReady(() => this.lookupIndex.buildAll());
+		}
+
+		// Dataview's shared function table: now, else when Dataview announces its API.
+		this.dataviewNames = [];
+		this.addDataviewFunctions(this.app.plugins && this.app.plugins.plugins && this.app.plugins.plugins.dataview && this.app.plugins.plugins.dataview.api);
+		this.registerEvent(this.app.metadataCache.on("dataview:api-ready", (dvApi) => this.addDataviewFunctions(dvApi)));
+	}
+
+	// Adds tableFields / tableRows (and their lowercase spellings) to Dataview's function table (LK15, LK19).
+	addDataviewFunctions(dvApi) {
+		if (!dvApi) {
+			return;
+		}
+		const table = dvApi.evaluationContext && dvApi.evaluationContext.functions;
+		if (!table) {
+			console.log("[table-fields] Dataview function table not found, tableFields/tableRows not added");
+			return;
+		}
+		const fns = dataviewFunctions(this.api);
+		for (const name of Object.keys(fns)) {
+			table[name] = fns[name];
+		}
+		this.dataviewTable = table;
+		this.dataviewNames = Object.keys(fns);
+	}
+
+	// The path of the note an address names, resolved like a wikilink from the calling note (LK3, LK13).
+	lookupPath(address, options) {
+		const parsed = parseTableAddress(address);
+		const activeFile = this.app.workspace.getActiveFile();
+		const from = (options && options.from) || (activeFile ? activeFile.path : "");
+		if (parsed.note === "") {
+			if (from === "") {
+				throw new Error("Table Fields lookup: no calling note for " + address + "; name the note or pass {from: path}");
+			}
+			return from;
+		}
+		const file = this.app.metadataCache.getFirstLinkpathDest(parsed.note, from);
+		if (!file) {
+			throw new Error("Table Fields lookup: no note " + parsed.note + " for " + address + " (from " + (from || "no calling note") + ")");
+		}
+		return file.path;
+	}
+
+	// TableFields.lookup (LK1): `...` on mobile while the note is not read yet (LK17).
+	lookup(address, key, column, options) {
+		const path = this.lookupPath(address, options);
+		const tables = this.lookupIndex.tablesOf(path);
+		return tables ? lookupIn(tables, { address, path }, key, column, options) : "…";
+	}
+
+	// TableFields.rows (LK1, LK11).
+	lookupRows(address, options) {
+		const path = this.lookupPath(address, options);
+		const tables = this.lookupIndex.tablesOf(path);
+		return tables ? rowsIn(tables, { address, path }) : [];
+	}
+
+	// 1 s after the last change of an indexed note, the open notes with lookups are rendered again (LK17).
+	scheduleLookupRefresh() {
+		window.clearTimeout(this.lookupTimer);
+		this.lookupTimer = window.setTimeout(() => this.refreshLookupLeaves(), 1000);
+	}
+
+	// rebuildView of every open Markdown leaf whose text calls a lookup, except the editor being typed in:
+	// the probe showed Live Preview inline fields only render again that way (LK17).
+	refreshLookupLeaves() {
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!view || view.getViewType() !== "markdown" || typeof view.getViewData !== "function" || typeof leaf.rebuildView !== "function") {
+				return;
+			}
+			if (!/\btable(fields|rows)\(|TableFields\./i.test(view.getViewData())) {
+				return;
+			}
+			if (view.editor && typeof view.editor.hasFocus === "function" && view.editor.hasFocus()) {
+				return;
+			}
+			leaf.rebuildView();
+		});
+	}
+
 	onunload() {
+		window.clearTimeout(this.lookupTimer);
+		if (window.TableFields === this.api) {
+			delete window.TableFields;
+		}
+		for (const name of this.dataviewNames || []) {
+			delete this.dataviewTable[name];
+		}
 		if (openFilter) {
 			openFilter.close(); // an open filter popup would stay in the page without its listeners
 		}
