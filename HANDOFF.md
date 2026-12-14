@@ -7,6 +7,7 @@ Plans, decisions and verification steps live in the AI root (kept out of this re
 `skills/ByteSafeEdit/plans/table-lookup.md` (status `verifying`: `TableFields.lookup`/`rows` and Dataview `tableFields`/`tableRows`) with `DECISIONS.md#table-lookup` (LK1-LK19);
 spec 3544564/ac6e499, P2 1c77bce (`npm test` 322 pass); run one passed 2026-12-14 05:31 by CDP probe `probes/obsidian-cdp-lookup.js` in TestVault
 (8 `=`/`$=` lookups, 3 errors, a TABLE query, both views, refresh after an edit in a focused split: all as expected; scroll position after `rebuildView` not checked);
+deployed 2026-12-14 05:33 from cae54c1 into 25 vaults (0 not verified; open vaults pick it up after an Obsidian restart or plugin reload);
 runs two and three: the next real uses of `tableFields` in a vault (check the value, a refresh after editing the looked-up table, the console for `[table-fields]` lines);
 built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK7).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
