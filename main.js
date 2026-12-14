@@ -557,7 +557,7 @@ function duplicateKeys(lines, t) {
 }
 
 // ---- table lookup (plan table-lookup, AI root skills/ByteSafeEdit/plans/table-lookup.md, LK1-LK17) ----
-// Pure helpers behind TableFields.lookup / TableFields.rows and the Dataview functions tflookup / tfrows.
+// Pure helpers behind TableFields.lookup / TableFields.rows and the Dataview functions tableFields / tableRows.
 // Every failure throws an Error whose message starts with "Table Fields lookup:" (LK13).
 
 // Splits a table address (LK3): "Note#name" -> { note: "Note", name: "name", block: false },
@@ -595,8 +595,9 @@ function rowsIn(tables, where) {
 	throw new Error("pending: plan table-lookup P2");
 }
 
-// The Dataview functions (LK15): { tflookup(ctx, address, key, column, dflt), tfrows(ctx, address) },
-// calling api.lookup / api.rows with { from: ctx.globals.this.file.path } and, for a 4th argument, { default }.
+// The Dataview functions (LK15, LK19): { tableFields(ctx, address, key, column, dflt), tableRows(ctx, address) },
+// the same functions also as tablefields and tablerows, calling api.lookup / api.rows with
+// { from: ctx.globals.this.file.path } and, for a 4th argument, { default }.
 function dataviewFunctions(api) {
 	throw new Error("pending: plan table-lookup P2");
 }

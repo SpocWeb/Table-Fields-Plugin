@@ -1,9 +1,9 @@
 "use strict";
 
 /*
- * Spec of the table lookup (plan table-lookup, decisions LK1-LK17 in the AI root
+ * Spec of the table lookup (plan table-lookup, decisions LK1-LK19 in the AI root
  * skills/ByteSafeEdit/plans/DECISIONS.md#table-lookup): TableFields.lookup / rows and the Dataview
- * functions tflookup / tfrows find a table by its title-line anchor or block ID (LK3), a row by the
+ * functions tableFields / tableRows find a table by its title-line anchor or block ID (LK3), a row by the
  * primary key or else the first column (LK9), and return typed values (LK11); a missing key is an error
  * unless a default is given (LK5); every error is self-explaining (LK13).
  * The tests marked pending are removed part by part by the executor, never edited.
@@ -255,14 +255,17 @@ test("LK11: typedCellValue by column type", P2, () => {
 
 // LK15: Dataview functions.
 
-test("LK15: tflookup passes the calling note and a 4th argument as default", P2, () => {
+test("LK15/LK19: tableFields and tableRows (also lowercase) pass the calling note and a 4th argument as default", P2, () => {
 	const calls = [];
 	const api = { lookup: (...a) => { calls.push(plain(a)); return 1; }, rows: (...a) => { calls.push(plain(a)); return []; } };
 	const fns = dataviewFunctions(api);
+	assert.deepStrictEqual(plain(Object.keys(fns).sort()), ["tableFields", "tableRows", "tablefields", "tablerows"]);
+	assert.strictEqual(fns.tablefields, fns.tableFields);
+	assert.strictEqual(fns.tablerows, fns.tableRows);
 	const dvCtx = { globals: { this: { file: { path: "Budget.md" } } } };
-	assert.strictEqual(fns.tflookup(dvCtx, "Rates#rates", "EUR", "Rate"), 1);
-	fns.tflookup(dvCtx, "Rates#rates", "CHF", "Rate", "-");
-	fns.tfrows(dvCtx, "Rates#rates");
+	assert.strictEqual(fns.tableFields(dvCtx, "Rates#rates", "EUR", "Rate"), 1);
+	fns.tableFields(dvCtx, "Rates#rates", "CHF", "Rate", "-");
+	fns.tableRows(dvCtx, "Rates#rates");
 	assert.deepStrictEqual(calls, [
 		["Rates#rates", "EUR", "Rate", { from: "Budget.md" }],
 		["Rates#rates", "CHF", "Rate", { from: "Budget.md", default: "-" }],
