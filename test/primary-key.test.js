@@ -72,6 +72,17 @@ test("PK3: an untyped column of numbers compares by value", () => {
 	assert.deepStrictEqual(dupRows(lines), [[0, 1]]);
 });
 
+test("PK9: <a id> anchors in key cells are ignored", () => {
+	const lines = ["| Code | X |", "| --- | --- |", "| __text | - |", "| __k:1 | - |",
+		"| <a id=\"eur\"></a>EUR | 1 |", "| EUR | 2 |", "| <a id='usd'></a> USD | 3 |", "| USD<A ID=\"u\"></A> | 4 |", "| GBP | 5 |"];
+	assert.deepStrictEqual(dupRows(lines), [[0, 1], [2, 3]]);
+	assert.strictEqual(keyValueOf("<a id=\"n\"></a>5", { type: "float" }, false), keyValueOf("5", { type: "float" }, false));
+	assert.strictEqual(keyValueOf("<a id=\"n\"></a>", { type: "text" }, false), "", "an anchor alone is an empty key");
+	assert.strictEqual(keyValueOf("<a id=\"zh\">Zürich,Canton</a>", { type: "text" }, false), keyValueOf("Zürich,Canton", { type: "text" }, false), "a wrapping anchor keeps its text");
+	assert.strictEqual(keyValueOf("<a id=\"zh\">[[A/Zürich|Zürich]]</a> ", { type: "text" }, false), keyValueOf("[[A/Zürich|Zürich]]", { type: "text" }, false));
+	assert.notStrictEqual(keyValueOf("<a href=\"x\">EUR</a>", { type: "text" }, false), keyValueOf("EUR", { type: "text" }, false), "other tags stay");
+});
+
 test("PK4: rows a filter hides still count", () => {
 	const lines = ["| Code | State |", "| --- | --- |", "| __text | __text |", "| __k:1 | __h:old |", "| A | new |", "| A | old |"];
 	assert.deepStrictEqual(dupRows(lines), [[0, 1]]);

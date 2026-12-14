@@ -477,9 +477,11 @@ function linesWithKey(lines, t, cols, pad) {
 // percentage and timespan cells by their number, boxes by ticked or not, every other cell (dates
 // included) as text, case-sensitive; an empty cell is the value "" (PK2). `numeric`: an untyped
 // column whose filled cells are all numbers (as sortTableRows reads it). The prefixes keep the text
-// "5" and the number 5 of different columns apart.
+// "5" and the number 5 of different columns apart. An <a id="..."></a> anchor in the cell is ignored,
+// one that wraps text counts as that text (PK9), so a row anchor for links leaves its key unchanged.
+const KEY_ANCHOR_RE = /<a\s+id\s*=\s*(?:"[^"]*"|'[^']*')\s*>([\s\S]*?)<\/a>/gi;
 function keyValueOf(raw, col, numeric) {
-	const v = unescapePipes(raw || "").trim();
+	const v = unescapePipes(raw || "").replace(KEY_ANCHOR_RE, "$1").trim();
 	if (v === "") {
 		return "";
 	}
@@ -2594,7 +2596,9 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 			}
 			return from;
 		}
-		const file = this.app.metadataCache.getFirstLinkpathDest(parsed.note, from);
+		// A calling note outside the vault (an external file in the active tab) resolves no link: then vault-wide.
+		const file = this.app.metadataCache.getFirstLinkpathDest(parsed.note, from)
+			|| (from !== "" ? this.app.metadataCache.getFirstLinkpathDest(parsed.note, "") : null);
 		if (!file) {
 			throw new Error("Table Fields lookup: no note " + parsed.note + " for " + address + " (from " + (from || "no calling note") + ")");
 		}

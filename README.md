@@ -441,6 +441,11 @@ When two key values are equal:
 | a text column whose cells are all numbers | `7` and `7.0` | |
 | text, `date`, `select` and all others | `Abc` and ` Abc ` (trimmed) | `Abc` and `abc` (case-sensitive) |
 | any | 2 empty cells (empty is a value) | an empty cell and `-` |
+| any | `<a id="eur"></a>EUR`, `<a id="eur">EUR</a>` and `EUR` (an anchor counts as the text it wraps) | |
+
+An `<a id>` anchor in a key cell gives the row a link target (`Rates.md#eur` on GitHub and in VS Code)
+without changing its key, so lookups still find the row by `EUR`.
+The values a lookup returns keep the anchor.
 
 The check only reports; it never changes or reorders a row.
 

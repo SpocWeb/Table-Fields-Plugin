@@ -190,6 +190,25 @@ test("LK9: key cells compare as the primary key check does (trimmed, numbers by 
 	assert.throws(() => lookupIn(t, at("N#n", "N.md"), "X", "V"), /no row with Id = X in N#n \(2 rows\)/);
 });
 
+test("PK9: a key cell with an <a id> anchor is found by its bare key", () => {
+	const text = ["C <a id=\"c\"></a>:", "", "| Code | Rate |", "| --- | ---: |", "| <a id=\"eur\"></a>EUR | 3.5 |", "| <a id=\"usd\">USD</a> | 4.25 |", ""].join("\n");
+	const t = lookupTablesOf(text);
+	assert.strictEqual(lookupIn(t, at("C#c", "C.md"), "EUR", "Rate"), 3.5);
+	assert.strictEqual(lookupIn(t, at("C#c", "C.md"), "USD", "Rate"), 4.25);
+});
+
+test("LK3: a note not found from the calling note (e.g. a file outside the vault) is looked up vault-wide", () => {
+	const p = Object.create(ctx.module.exports.prototype);
+	const froms = [];
+	p.app = {
+		workspace: { getActiveFile: () => ({ path: "file:D:/outside/Plan.md" }) },
+		metadataCache: { getFirstLinkpathDest: (name, from) => { froms.push(from); return from === "" && name === "Rates" ? { path: "Rates.md" } : null; } },
+	};
+	assert.strictEqual(p.lookupPath("Rates#rates"), "Rates.md");
+	assert.deepStrictEqual(froms, ["file:D:/outside/Plan.md", ""]);
+	assert.throws(() => p.lookupPath("Rats#rates"), /no note Rats for Rats#rates \(from file:D:\/outside\/Plan\.md\)/);
+});
+
 test("LK11: a row a filter hides is still found", P2, () => {
 	assert.strictEqual(lookupIn(tables(), at("Rates#rates"), "USD", "Code"), "USD"); // Active [ ] is hidden by __h:[ ]
 });
