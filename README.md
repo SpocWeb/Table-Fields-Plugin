@@ -403,17 +403,19 @@ The cell may share a row with filter or unit cells.
 Like a database table, a table can name the columns whose values identify a row,
 its **primary key**, with `__k:` cells in a config row:
 
-    | Code   | Date       | Hours   |
-    | ------ | ---------- | ------: |
-    | __text | __date     | __float |
-    | __k:1  | __k:2      | -       |
-    | C001   | 2026-03-01 | 5       |
-    | C002   | 2026-03-02 | 3       |
-    | C002   | 2026-03-02 | 1       |
+    | Code   | Date       | Hours   | Anchor                       |
+    | ------ | ---------- | ------: | ---------------------------- |
+    | __text | __date     | __float | __text                       |
+    | __k:1  | __k:2      | -       | -                            |
+    | C001   | 2026-03-01 | 5       | <a id="C001-2026-03-01"></a> |
+    | C002   | 2026-03-02 | 3       | <a id="C002-2026-03-02"></a> |
+    | C002   | 2026-03-02 | 1       |                              |
 
 `__k:1` in Code and `__k:2` in Date make (Code, Date) the key, Code first:
 2 rows may share a Code or a Date, but not both.
-The rows 2 and 3 above share the key `C002 · 2026-03-02`.
+The rows 2 and 3 above share the key `C002 · 2026-03-02`;
+row 3 has no anchor, since its anchor would repeat the one of row 2.
+The Anchor column gives each row a link target, see below.
 
 - `__k:<n>` gives the column's position in the key, 1 for the first; the long name `__key:<n>` is read too.
   A key cell may share a config row with filter, sort or freeze cells.
