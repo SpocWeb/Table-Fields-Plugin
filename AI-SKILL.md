@@ -92,6 +92,18 @@ values already in its column. Use these meanings to summarize, filter, or answer
 - **Change a column's type**: update its cell in the type row (keeping the `__`, and its options
   if needed), and make sure existing cell values match the new type's storage form.
 
+### Looking up values from other notes
+
+A table with a title-line anchor (`Rates <a id="rates"></a>:`) or a block ID line (`^rates`) after it can be
+queried from any note through Dataview; the key is the `__k:` column, else the first column:
+
+- `` `= tableFields("Rates#rates", "EUR", "Rate")` `` (also `tablefields`; a 4th argument is the default)
+- `` `= length(tableRows("Rates#rates"))` `` and `TABLE ..., tableFields("Rates#rates", currency, "Rate") AS Rate`
+- `` `$= TableFields.lookup("Rates#rates", "EUR", "Rate", {default: "-"})` `` and
+  `TableFields.rows("Rates#rates")` (JavaScript needs Dataview's JavaScript settings on; `{from: dv.currentFilePath}` names the calling note)
+
+An address is `Note#name` or `Note#^blockid`; an array is the key of several columns. Errors start with `Table Fields lookup:`.
+
 ### Example
 
 > "Mark 'Draft PRD' as done and add a Priority column with Low/Medium/High."

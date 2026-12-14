@@ -116,6 +116,8 @@ comment.
 | `smartTableField` / `buildSmartTableDecorations` | Live Preview CM6 decorations |
 | `SmartTableWidget` | The block widget: renders the interactive table + right-click menu |
 | `renderWidgetCell` / `dispatchCell` | Live Preview cell controls + write-back |
+| `parseTableAddress` / `lookupTablesOf` / `typedCellValue` / `lookupIn` / `rowsIn` / `dataviewFunctions` / `LookupIndex` | Table lookup (section `table lookup`): split `Note#name`, the tables of a note by anchor or block ID (reusing `findSmartTables`), a typed cell value, one lookup or all rows with `Table Fields lookup:` errors, the Dataview query functions `tableFields` / `tableRows`; `LookupIndex` maps note path to tables |
+| `loadLookup` / `lookup` / `lookupRows` / `refreshLookupLeaves` | Plugin methods: the index and its `metadataCache` / `vault` listeners, the API `window.TableFields`, the Dataview function table (added at load or on `dataview:api-ready`, removed on unload), `rebuildView()` of open notes with lookups 1 s after a looked-up note changed |
 | `MarkdownSmartTablesPlugin` | `onload`: registers post-processor, editor extension, command |
 
 ### Large tables and find in note

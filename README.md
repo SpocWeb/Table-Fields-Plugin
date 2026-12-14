@@ -467,6 +467,84 @@ All keyed cells write their key, a colon and the value: `__k:1`, `__o:2d`, `__h:
 | spaces, the column's widest cell is longer than `__k:1` | 100 | 1 byte, in the key row only |
 | spaces, `__k:1` is the column's widest cell | 100 | 104 bytes: the colon and 1 more space in each of the 103 other rows (header, `---`, type row, data) |
 
+## Look up values from other notes
+
+A table in a note can serve as a lookup table that any other note queries,
+like a small rates or price list kept in one place.
+The note `Rates.md` holds the table, with a name at the end of its title line (`<a id="rates"></a>`)
+and optionally a block ID (`^rates`) on its own line after the table:
+
+    Rates <a id="rates"></a>:
+
+    | Code   | Rate | Since      |
+    | ------ | ---: | ---------- |
+    | __text | __%  | __date     |
+    | __k:1  | -    | -          |
+    | EUR    | 3.5  | 2026-01-01 |
+    | USD    | 4.25 | 2026-03-15 |
+
+    ^rates
+
+A table without a type row works too; its cells are then text.
+
+### Calls from Dataview
+
+In Dataview's query language (inline `=` fields and `TABLE` queries), no setting is needed:
+
+    `= tableFields("Rates#rates", "EUR", "Rate")`       3.5
+    `= tablefields("Rates#rates", "EUR", "Rate")`       3.5, lowercase works too
+    `= tableFields("Rates#rates", "CHF", "Rate", "-")`  -, the 4th argument is the default
+    `= length(tableRows("Rates#rates"))`                2, all data rows
+
+    TABLE amount, tableFields("Rates#rates", currency, "Rate") AS Rate
+    FROM #invoice
+
+In JavaScript (inline `$=` fields and `dataviewjs` blocks), use the global `TableFields`:
+
+    `$= TableFields.lookup("Rates#rates", "EUR", "Rate")`                  3.5
+    `$= TableFields.lookup("Rates#^rates", "EUR", "Rate")`                 3.5, by block ID
+    `$= TableFields.lookup("#rates", "EUR")`                               the whole row, in the calling note
+    `$= TableFields.lookup("Hours#log", ["C002", "2026-03-02"], "Hours")`  a key of 2 columns
+    `$= TableFields.lookup("Rates#rates", "CHF", "Rate", {default: "-"})`  -
+
+    dv.table(["Code", "Rate"], TableFields.rows("Rates#rates")
+      .filter(r => r.Rate > 4).map(r => [r.Code, r.Rate]))
+
+`TableFields` is also reachable as `app.plugins.plugins["table-fields"].api`.
+The JavaScript calls cannot see the calling note and use the active file instead.
+In an embedded or hovered note, name the note in the address or pass `{from: dv.currentFilePath}`.
+
+### Rules
+
+- **The address** is `Note#name`: the note is found like a wikilink from the calling note,
+  `#name` alone means the calling note, `name` is the title-line name and `^name` the block ID.
+- **The key** is the primary key (`__k:`), else the first column.
+  Pass an array for a key of several columns.
+  A key that 2 rows share is an error.
+- **A missing key** is an error, unless you give a default: the 4th argument of `tableFields`, `{default: ...}` in JavaScript.
+- **Values are typed** by the type row: numbers, dates and percentages arrive as such, an empty cell or `-` as `null`.
+  Without a column name you get the whole row as an object.
+- **`rows` gives all data rows**, rows a filter hides included.
+- **Errors** are thrown with a message that starts with `Table Fields lookup:` and says what to fix:
+
+      Table Fields lookup: no row with Code = CHF in Rates#rates (2 rows); add a default to allow a missing key
+      Table Fields lookup: column Rat not in Rates#rates; columns: Code, Rate, Since
+      Table Fields lookup: no note Rats for Rats#rates (from Budget.md)
+
+### When lookups refresh
+
+Answers come at once: a note not read yet is read on the spot (desktop).
+After you change a note that others look up, the open notes with lookups are redrawn 1 second later.
+The editor you are typing in is skipped, so your cursor and scroll position stay.
+
+### Dataview settings and limits
+
+- `=` fields and `TABLE` queries need no setting.
+- `$=` fields and `dataviewjs` blocks need Dataview's **Enable JavaScript queries** and **Enable inline JavaScript queries**.
+- `tableFields` and `tableRows` are added to an internal function table of Dataview (checked with Dataview 0.5.68).
+  If a Dataview version lacks that table, the console shows `[table-fields] Dataview function table not found`
+  and only the JavaScript API works.
+
 ## Tab padding keeps tables small and aligned in elastic-tabstop editors
 
 Obsidian and most table plugins pad every cell with spaces up to the column's width.
