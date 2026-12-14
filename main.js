@@ -556,6 +556,51 @@ function duplicateKeys(lines, t) {
 	return { groups, rows };
 }
 
+// ---- table lookup (plan table-lookup, AI root skills/ByteSafeEdit/plans/table-lookup.md, LK1-LK17) ----
+// Pure helpers behind TableFields.lookup / TableFields.rows and the Dataview functions tflookup / tfrows.
+// Every failure throws an Error whose message starts with "Table Fields lookup:" (LK13).
+
+// Splits a table address (LK3): "Note#name" -> { note: "Note", name: "name", block: false },
+// "Note#^name" -> block true, "#name" -> note "" (the calling note). Throws on any other form.
+function parseTableAddress(address) {
+	throw new Error("pending: plan table-lookup P2");
+}
+
+// Every table of a note's text with its names (LK3): [{ anchor, block, table }], anchor from
+// `<a id="x"></a>` on the title line (the first non-blank line above the header, above a
+// `<!-- table-fields -->` comment if there is one; a metadata table's own `-meta` anchor never counts),
+// block from a line `^x` alone after the table, each null when missing; table as findSmartTables returns
+// it, or for a plain table without config the same shape with text columns. Tables in code fences are skipped.
+function lookupTablesOf(text) {
+	throw new Error("pending: plan table-lookup P2");
+}
+
+// The value of one cell as a lookup returns it (LK11): int, float, currency, percentage and an untyped
+// column of numbers (`numeric`) as numbers, checkbox as true/false, empty or "-" as null, all else trimmed
+// text with \| unescaped.
+function typedCellValue(raw, col, numeric) {
+	throw new Error("pending: plan table-lookup P2");
+}
+
+// Looks up one row of the named table in tables (from lookupTablesOf) by key (LK5, LK9, LK11, LK13):
+// where = { address, path } names the table and its note for messages; key a value, or an array in key order;
+// column a header name, or undefined for the whole row as an object; options.default returned for a missing key.
+function lookupIn(tables, where, key, column, options) {
+	throw new Error("pending: plan table-lookup P2");
+}
+
+// Every data row of the named table as an object keyed by header name, typed, in table order, rows a
+// filter hides included, config rows never (LK11).
+function rowsIn(tables, where) {
+	throw new Error("pending: plan table-lookup P2");
+}
+
+// The Dataview functions (LK15): { tflookup(ctx, address, key, column, dflt), tfrows(ctx, address) },
+// calling api.lookup / api.rows with { from: ctx.globals.this.file.path } and, for a 4th argument, { default }.
+function dataviewFunctions(api) {
+	throw new Error("pending: plan table-lookup P2");
+}
+
 // A key as text for notices and tooltips (PK4): its values joined by " · ", an empty one "(empty)".
 function keyText(values) {
 	return values.map((v) => (v === "" ? "(empty)" : v)).join(" · ");
