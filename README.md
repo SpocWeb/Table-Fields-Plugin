@@ -499,6 +499,16 @@ In Dataview's query language (inline `=` fields and `TABLE` queries), no setting
     TABLE amount, tableFields("Rates#rates", currency, "Rate") AS Rate
     FROM #invoice
 
+To list a whole table (`SELECT * FROM Rates#rates`), flatten its rows into one result row each.
+The query language has no `*`, so name each column;
+`WHERE file.path = this.file.path` keeps the query to the calling note, so each table row shows once:
+
+    TABLE WITHOUT ID r.Code AS Code, r.Rate AS Rate, r.Since AS Since
+    WHERE file.path = this.file.path
+    FLATTEN tableRows("Rates#rates") AS r
+
+A column name with a space is written `r["Unit Price"]`.
+
 In JavaScript (inline `$=` fields and `dataviewjs` blocks), use the global `TableFields`:
 
     `$= TableFields.lookup("Rates#rates", "EUR", "Rate")`                  3.5
@@ -509,6 +519,11 @@ In JavaScript (inline `$=` fields and `dataviewjs` blocks), use the global `Tabl
 
     dv.table(["Code", "Rate"], TableFields.rows("Rates#rates")
       .filter(r => r.Rate > 4).map(r => [r.Code, r.Rate]))
+
+All columns without naming them, a real `SELECT *`:
+
+    const rows = TableFields.rows("Rates#rates", {from: dv.currentFilePath});
+    dv.table(Object.keys(rows[0] ?? {}), rows.map(r => Object.values(r)));
 
 `TableFields` is also reachable as `app.plugins.plugins["table-fields"].api`.
 The JavaScript calls cannot see the calling note and use the active file instead.
