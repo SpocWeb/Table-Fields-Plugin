@@ -457,6 +457,8 @@ named after the whole key:
     | C002   | 2026-03-02 | 3       | <a id="C002-2026-03-02"></a> |
 
 The key cells stay plain data, and the column looks empty when rendered.
+Although the anchor costs another column, it is easier to manage there:
+it can be added or removed without touching the key cells.
 `Hours.md#C002-2026-03-02` links the row (in Obsidian through a plugin that follows `<a id>` links);
 `tableRows` returns the anchor as the row's `Anchor` value.
 
