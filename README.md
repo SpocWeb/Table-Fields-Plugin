@@ -447,6 +447,19 @@ An `<a id>` anchor in a key cell gives the row a link target (`Rates.md#eur` on 
 without changing its key, so lookups still find the row by `EUR`.
 The values a lookup returns keep the anchor.
 
+With a key of several columns no single cell names the row, so put its anchor in a last column `Anchor`,
+named after the whole key:
+
+    | Code   | Date       | Hours   | Anchor                       |
+    | ------ | ---------- | ------: | ---------------------------- |
+    | __text | __date     | __float | __text                       |
+    | __k:1  | __k:2      | -       | -                            |
+    | C002   | 2026-03-02 | 3       | <a id="C002-2026-03-02"></a> |
+
+The key cells stay plain data, and the column looks empty when rendered.
+`Hours.md#C002-2026-03-02` links the row (in Obsidian through a plugin that follows `<a id>` links);
+`tableRows` returns the anchor as the row's `Anchor` value.
+
 The check only reports; it never changes or reorders a row.
 
 ### Why keyed cells have a colon 
