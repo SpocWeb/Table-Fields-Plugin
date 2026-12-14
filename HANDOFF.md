@@ -9,7 +9,12 @@ spec 3544564/ac6e499, P2 1c77bce (`npm test` 322 pass); run one passed 2026-12-1
 (8 `=`/`$=` lookups, 3 errors, a TABLE query, both views, refresh after an edit in a focused split: all as expected; scroll position after `rebuildView` not checked);
 deployed 2026-12-14 05:33 from cae54c1 into 25 vaults (0 not verified; open vaults pick it up after an Obsidian restart or plugin reload);
 runs two and three: the next real uses of `tableFields` in a vault (check the value, a refresh after editing the looked-up table, the console for `[table-fields]` lines);
-built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK7).
+the first real use is the join query in `_Standards` `Switzerland.md` (`#cities-by-canton`, 7 rows expected, Basel first).
+PK9 (key cells compare `<a id>` anchors by the text they wrap) and LK21 (a note name that does not resolve from the calling note is resolved vault-wide)
+in e8bf936 (`npm test` 325 pass); run one passed 2026-12-14 10:09 and 10:12 by CDP probes in TestVault (`Table-Fields-PK9-Probe.md`);
+deployed 2026-12-14 10:15 from e8bf936 into 25 vaults (0 not verified);
+runs two and three: the next real lookups by an anchored key cell, and the next lookup without `{from}` while a file outside the vault is active.
+built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK9).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
 Obsidian was started again 2026-12-06 18:52 with `--remote-debugging-port=9222` (TestVault open), so the CDP probes connect until it is restarted.
