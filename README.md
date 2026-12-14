@@ -522,7 +522,8 @@ In an embedded or hovered note, name the note in the address or pass `{from: dv.
   Pass an array for a key of several columns.
   A key that 2 rows share is an error.
 - **A missing key** is an error, unless you give a default: the 4th argument of `tableFields`, `{default: ...}` in JavaScript.
-- **Values are typed** by the type row: numbers, dates and percentages arrive as such, an empty cell or `-` as `null`.
+- **Values are typed** by the type row: numbers and percentages arrive as numbers (`3.5` for 3.5 %), checkboxes as `true` or `false`,
+  dates and all other cells as text, an empty cell or `-` as `null`.
   Without a column name you get the whole row as an object.
 - **`rows` gives all data rows**, rows a filter hides included.
 - **Errors** are thrown with a message that starts with `Table Fields lookup:` and says what to fix:

@@ -4,7 +4,10 @@ State 2026-12-06 19:00, branch `type-rows` (remote `originMH`); primary key `__k
 Plans, decisions and verification steps live in the AI root (kept out of this repo so they do not travel upstream; drop this file before a PR):
 `skills/ByteSafeEdit/plans/table-column-filters.md` (status `verifying`, run one passed) with `DECISIONS.md#table-column-filters` (CF1-CF31),
 `skills/ByteSafeEdit/plans/table-sticky-rows-columns.md` (status `verifying`) with `DECISIONS.md#table-sticky-rows-columns` (SP1-SP10),
-`skills/ByteSafeEdit/plans/table-lookup.md` (status `draft`, 2026-12-13: `TableFields.lookup` API for Dataview, nothing built) with `DECISIONS.md#table-lookup` (LK1-LK13);
+`skills/ByteSafeEdit/plans/table-lookup.md` (status `verifying`: `TableFields.lookup`/`rows` and Dataview `tableFields`/`tableRows`) with `DECISIONS.md#table-lookup` (LK1-LK19);
+spec 3544564/ac6e499, P2 1c77bce (`npm test` 322 pass); run one passed 2026-12-14 05:31 by CDP probe `probes/obsidian-cdp-lookup.js` in TestVault
+(8 `=`/`$=` lookups, 3 errors, a TABLE query, both views, refresh after an edit in a focused split: all as expected; scroll position after `rebuildView` not checked);
+runs two and three: the next real uses of `tableFields` in a vault (check the value, a refresh after editing the looked-up table, the console for `[table-fields]` lines);
 built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK7).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
