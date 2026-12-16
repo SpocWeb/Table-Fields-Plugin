@@ -2081,7 +2081,8 @@ function splitMetaOptions(text) {
 
 // The metadata table above the table at headerLine: a table whose first header cell is
 // `Column` with at least one other known column (Type, Options, Unit, Scale, Description; any
-// order, others ignored); only blank lines and one title line may stand between the two.
+// order, others ignored); only blank lines, one title line and, above it, the metadata table's own
+// block ID line `^<anchor>-meta` (G151) may stand between the two.
 // Returns { start, end, cols: [{ name, type, options, unit, scale, description }] } (0-based
 // lines of its header and last row; type as fieldType() or null, scale a number or null) or null.
 function findMetaTableAbove(lines, headerLine) {
@@ -2091,9 +2092,14 @@ function findMetaTableAbove(lines, headerLine) {
 			i--;
 		}
 	};
+	const isIdLine = line => /^\^[A-Za-z0-9-]+$/.test(line.trim());
 	skipBlank();
-	if (i >= 0 && !lines[i].includes("|")) {
+	if (i >= 0 && !lines[i].includes("|") && !isIdLine(lines[i])) {
 		i--; // the one title line
+		skipBlank();
+	}
+	if (i >= 0 && isIdLine(lines[i])) {
+		i--; // the metadata table's own block ID line (G151)
 		skipBlank();
 	}
 	if (i < 0 || !lines[i].includes("|")) {

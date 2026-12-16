@@ -182,3 +182,17 @@ test("Reading view hides keyed rows like the other config rows", () => { // L18
 	);
 	assert.deepStrictEqual(rows.map((r) => r.classes.has("tf-config-row")), [true, true, true, true, false]);
 });
+
+test("the metadata table's own block ID line, at most 1, between the 2 tables does not separate them", () => { // G151
+	const meta = TARGET.slice(0, 9);
+	const data = TARGET.slice(12);
+	const found = between => findMetaTableAbove([...meta, ...between, ...data], meta.length + between.length) !== null;
+	assert.deepStrictEqual([
+		["", "^runs-meta", "", "Runs <a id=\"runs\"></a>:", ""],
+		["^runs-meta", "", "Runs <a id=\"runs\"></a>:", ""],
+		["", "^runs-meta", ""],
+		["", "^runs-meta", "", "first line", "second line", ""],
+		["", "^a", "", "^b", "", "Runs <a id=\"runs\"></a>:", ""],
+		["", "Runs <a id=\"runs\"></a>:", "", "^runs-meta", ""],
+	].map(found), [true, true, true, false, false, false]);
+});
