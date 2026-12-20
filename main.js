@@ -4556,7 +4556,9 @@ function renderCellMarkdown(td, text, md) {
 		td.textContent = text;
 		return;
 	}
-	td.classList.add("tf-cell-md");
+	// markdown-rendered: Obsidian scopes its Markdown CSS to it, e.g. the colors of `==🟠 text==`
+	// (`mark[data-highlight=orange]`), which the Live Preview widget lacks as an ancestor.
+	td.classList.add("tf-cell-md", "markdown-rendered");
 	renderMarkdownInto(md.app, text, td, md.component, md.sourcePath);
 }
 
