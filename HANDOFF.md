@@ -14,6 +14,11 @@ PK9 (key cells compare `<a id>` anchors by the text they wrap) and LK21 (a note 
 in e8bf936 (`npm test` 325 pass); run one passed 2026-12-14 10:09 and 10:12 by CDP probes in TestVault (`Table-Fields-PK9-Probe.md`);
 deployed 2026-12-14 10:15 from e8bf936 into 25 vaults (0 not verified);
 runs two and three: the next real lookups by an anchored key cell, and the next lookup without `{from}` while a file outside the vault is active.
+Colored highlights (`==🟠 text==`, Obsidian 1.15 `mark[data-highlight]`, styled only under `.markdown-rendered`) in Live Preview cells:
+the widget's Markdown cells get the class `markdown-rendered` (`renderCellMarkdown`) in b469f80 (markdown-cells and large-table tests 11 pass);
+run one passed 2026-12-20 by the user in TestVault (`Table-Fields-Highlight-Probe.md`: orange, red, blue, default as in Reading view);
+deployed 2026-12-20 21:14 from b469f80 into 25 vaults (0 not verified);
+runs two and three: the next real notes with colored highlights in a Table Fields table (also check that links, tags and code in cells look as before).
 built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK9).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
