@@ -59,7 +59,7 @@ const activeSettings = Object.assign({}, DEFAULT_SETTINGS);
 // userEvent of every table change the plugin dispatches in Live Preview; the tab padding
 // filter only reacts to these, never to the user's typing.
 const TF_WRITE = "tf.write";
-const { EditorView, Decoration, WidgetType, ViewPlugin } = require("@codemirror/view");
+const { EditorView, Decoration, WidgetType, ViewPlugin, GutterMarker, lineNumberWidgetMarker, lineNumberMarkers } = require("@codemirror/view");
 
 /* ------------------------------ config parsing ------------------------------ */
 
@@ -2510,6 +2510,8 @@ module.exports = class MarkdownSmartTablesPlugin extends Plugin {
 		// Highest precedence: Obsidian's own table widget replaces the same lines, and for
 		// replace decorations on the same range the higher-precedence source wins.
 		this.registerEditorExtension([editedTableField, Prec.highest(smartTableField), resumeTablePlugin, revealSelectionPlugin, tabPaddingFilter(), tabPadOnLeavePlugin, resortOnLeavePlugin, keyCheckOnLeavePlugin, filterRangeFixPlugin, nativePanesPlugin]);
+		// Each row's source line number in the editor's line-number gutter (Live Preview only).
+		this.registerEditorExtension(tableLineNumbers());
 
 		this.addCommand({
 			id: "mark-as-table-fields",
@@ -4937,6 +4939,391 @@ const nativePanesPlugin = ViewPlugin.fromClass(
 		}
 	}
 );
+
+/* ------------------- row line numbers in the editor's gutter ------------------- */
+// A smart table in Live Preview is one block widget, so CodeMirror's line-number gutter has one
+// element for all its lines. A marker for the widget (lineNumberWidgetMarker) fills that element
+// with the source line number of the header and of every shown data row, each beside its row:
+// config rows and filtered rows have no number, so the numbers skip their lines. It exists only
+// while Obsidian shows line numbers (the gutter is there), never in Reading view (user's choice
+// 2026-12-21). Positions are measured from each row's first cell, which carries the sticky and
+// pinned offsets, so wrapped rows, panes and frozen rows stay aligned.
+// Obsidian's own table editor (the cursor in a table) is a block widget too: every Markdown table
+// there gets the same numbers, plain tables included (user's choice B, 2026-12-21).
+
+// The 1-based source line numbers of a widget's rows: [header, data row 0, data row 1, ...], in
+// the order of the widget's thead row and tbody rows.
+function gutterLineNumbers(data) {
+	return [data.headerLine + 1].concat(data.rows.map((r) => r.line + 1));
+}
+
+// The same for Obsidian's table editor, which shows every source line of the table but the `---`
+// line: the header at headerNumber (1-based), body row k at headerNumber + 2 + k.
+function nativeLineNumbers(headerNumber, bodyCount) {
+	const out = [headerNumber];
+	for (let k = 0; k < bodyCount; k++) {
+		out.push(headerNumber + 2 + k);
+	}
+	return out;
+}
+
+// Whether the line at pos starts a Markdown table: a line with a pipe, then a delimiter row.
+function startsTable(doc, pos) {
+	const line = doc.lineAt(pos);
+	if (line.number >= doc.lines || !line.text.includes("|")) {
+		return false;
+	}
+	const sep = doc.line(line.number + 1).text.trim();
+	return sep.includes("-") && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/.test(sep);
+}
+
+// The labels of one gutter element. rows: [{ line, top, height, frozen }] with top relative to the
+// gutter element (a hidden row has height 0); clip { top, bottom }: the shown part of the table
+// (a pane's box); cover: the bottom of the header and the frozen rows, which hide the rows that
+// scroll under them. Returns [{ text, top }].
+function gutterLineLabels(rows, clip, cover) {
+	const out = [];
+	for (const r of rows) {
+		if (!(r.height > 0)) {
+			continue; // filtered, or not displayed
+		}
+		if (r.top < clip.top - 0.5 || r.top >= clip.bottom) {
+			continue; // scrolled out of its pane
+		}
+		if (!r.frozen && r.top < cover - 0.5) {
+			continue; // under the sticky header or a frozen row
+		}
+		out.push({ text: String(r.line), top: r.top });
+	}
+	return out;
+}
+
+// The gutter elements that show row numbers (TableLinesMarker.toDOM), each with .tfTarget: a
+// SmartTableWidget, or { from, to } of a table in Obsidian's table editor.
+const gutterLineEls = new Set();
+const gutterLinesKey = {};
+
+const TableLinesMarker = GutterMarker
+	? class extends GutterMarker {
+			constructor(target) {
+				super();
+				this.target = target;
+			}
+			eq(other) {
+				if (!(other instanceof TableLinesMarker)) {
+					return false;
+				}
+				const a = this.target, b = other.target;
+				return a === b || (!(a instanceof SmartTableWidget) && !(b instanceof SmartTableWidget) && a.from === b.from && a.to === b.to);
+			}
+			toDOM(view) {
+				const el = view.dom.ownerDocument.createElement("div");
+				el.className = "tf-gutter-lines";
+				el.tfTarget = this.target;
+				gutterLineEls.add(el);
+				scheduleGutterLines(view);
+				return el;
+			}
+			destroy(dom) {
+				gutterLineEls.delete(dom);
+			}
+		}
+	: null;
+
+// An empty marker on the first line of each widget: the line-number gutter draws no number of its
+// own where a line has a marker with toDOM, so the header line is not shown twice (seen in run one).
+const BlankLineNumber = GutterMarker
+	? class extends GutterMarker {
+			eq(other) {
+				return other instanceof BlankLineNumber;
+			}
+			toDOM(view) {
+				return view.dom.ownerDocument.createElement("span");
+			}
+		}
+	: null;
+
+// The markers of BlankLineNumber: one at the start of each table the widget shows.
+function blankLineNumbers(state) {
+	const builder = new RangeSetBuilder();
+	const blank = new BlankLineNumber();
+	const deco = state.field(smartTableField, false);
+	if (deco) {
+		deco.between(0, state.doc.length, (from) => {
+			builder.add(from, from, blank);
+		});
+	}
+	return builder.finish();
+}
+
+// The same for the tables in Obsidian's table editor: only the DOM knows which tables it draws, so
+// each measure sets their first lines (setNativeTableStarts) when they changed.
+const setNativeTableStarts = StateEffect.define();
+const nativeTableBlanks = StateField.define({
+	create() {
+		return new RangeSetBuilder().finish();
+	},
+	update(value, tr) {
+		for (const e of tr.effects) {
+			if (e.is(setNativeTableStarts)) {
+				const builder = new RangeSetBuilder();
+				const blank = new BlankLineNumber();
+				for (const pos of e.value) {
+					if (pos <= tr.state.doc.length) {
+						builder.add(pos, pos, blank);
+					}
+				}
+				return builder.finish();
+			}
+		}
+		return tr.docChanged ? value.map(tr.changes) : value;
+	},
+});
+
+function rangeStarts(set, length) {
+	const out = [];
+	set.between(0, length, (from) => {
+		out.push(from);
+	});
+	return out;
+}
+
+// The tables of Obsidian's table editor in view: [{ el, from }], from the start of their first line.
+function nativeTables(view) {
+	const out = [];
+	for (const el of view.contentDOM.querySelectorAll(".cm-table-widget")) {
+		let pos;
+		try {
+			pos = view.posAtDOM(el);
+		} catch (e) {
+			continue;
+		}
+		const from = view.state.doc.lineAt(pos).from;
+		if (startsTable(view.state.doc, from)) {
+			out.push({ el, from }); // not a table drawn inside another widget (a callout)
+		}
+	}
+	return out;
+}
+
+// The shown widget DOM of widget in view (the same widget, or one equal to it), or null.
+function wrapOfWidget(view, widget) {
+	let equal = null;
+	for (const wrap of liveWraps) {
+		if (wrap.tfView !== view || !wrap.isConnected || !wrap.tfWidget) {
+			continue;
+		}
+		if (wrap.tfWidget === widget) {
+			return wrap;
+		}
+		if (!equal && wrap.tfWidget.eq(widget)) {
+			equal = wrap;
+		}
+	}
+	return equal;
+}
+
+function scheduleGutterLines(view) {
+	view.requestMeasure({ key: gutterLinesKey, read: () => readGutterLines(view), write: writeGutterLines });
+}
+
+// Measures the labels of every gutter element of view: { view, items: [{ el, labels, lineHeight }],
+// starts } with starts the first lines of the tables in Obsidian's table editor.
+function readGutterLines(view) {
+	const items = [];
+	const natives = nativeTables(view);
+	const doc = view.state.doc;
+	for (const el of gutterLineEls) {
+		if (!el.isConnected || !view.dom.contains(el)) {
+			continue;
+		}
+		const target = el.tfTarget;
+		const none = { el, labels: [], lineHeight: 0 };
+		if (target instanceof SmartTableWidget) {
+			const wrap = wrapOfWidget(view, target);
+			const table = wrap && wrap.querySelector("table");
+			items.push(table ? measureGutterLines(view, el, table, wrap, gutterLineNumbers(wrap.tfWidget.data), widgetFreezeRows(wrap)) : none);
+			continue;
+		}
+		const native = natives.find((n) => n.from >= target.from && n.from <= target.to);
+		const table = native && native.el.querySelector("table");
+		if (!table) {
+			items.push(none);
+			continue;
+		}
+		const header = doc.lineAt(native.from).number;
+		const body = table.tBodies[0] ? table.tBodies[0].rows.length : 0;
+		const sticky = table.tfSticky;
+		const freezeRows = sticky && sticky.freeze ? sticky.bodyCount() : 0;
+		items.push(measureGutterLines(view, el, table, native.el, nativeLineNumbers(header, body), freezeRows));
+	}
+	const starts = Array.from(new Set(natives.map((n) => n.from))).sort((a, b) => a - b);
+	return { view, items, starts };
+}
+
+// Per document: a ResizeObserver of the measured tables. A row can change height without the
+// editor noticing (Markdown cells rendered later, a pane whose box keeps its height), so a table
+// that changes size has its labels placed again.
+const gutterResizers = new WeakMap();
+
+function observeGutterTable(view, table) {
+	table.tfGutterView = view;
+	const doc = table.ownerDocument;
+	let ro = gutterResizers.get(doc);
+	if (!ro) {
+		const win = doc.defaultView || window;
+		ro = new win.ResizeObserver((entries) => {
+			const views = new Set();
+			for (const entry of entries) {
+				if (entry.target.isConnected && entry.target.tfGutterView) {
+					views.add(entry.target.tfGutterView);
+				}
+			}
+			for (const view of views) {
+				scheduleGutterLines(view);
+			}
+		});
+		gutterResizers.set(doc, ro);
+	}
+	if (table.tfGutterObserved !== ro) {
+		table.tfGutterObserved = ro;
+		ro.observe(table);
+	}
+}
+
+// The labels of gutter element el for table: lines[i] is the source line of row i (thead row, then
+// tbody rows), host the box that shows the table (a pane scrolls inside it), freezeRows the body
+// rows frozen below the header.
+function measureGutterLines(view, el, table, host, lines, freezeRows) {
+	const head = table.tHead && table.tHead.rows[0];
+	if (!head || !head.cells[0]) {
+		return { el, labels: [], lineHeight: 0 };
+	}
+	observeGutterTable(view, table);
+	const win = el.ownerDocument.defaultView || window;
+	const cs = win.getComputedStyle(head.cells[0]);
+	// The label sits in the first text line of its row's first cell.
+	const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0);
+	let lineHeight = parseFloat(cs.lineHeight);
+	if (!(lineHeight > 0)) {
+		lineHeight = (parseFloat(cs.fontSize) || 16) * 1.5; // "normal"
+	}
+	const base = el.getBoundingClientRect().top;
+	const trs = [head].concat(Array.from(table.tBodies[0] ? table.tBodies[0].rows : []));
+	const rows = [];
+	let cover = -Infinity;
+	for (let i = 0; i < trs.length && i < lines.length; i++) {
+		const cell = trs[i].cells[0];
+		if (!cell) {
+			continue;
+		}
+		const r = cell.getBoundingClientRect();
+		const frozen = i <= freezeRows; // the header and the frozen data rows
+		rows.push({ line: lines[i], top: r.top - base, height: r.height, frozen });
+		if (frozen && r.height > 0) {
+			cover = Math.max(cover, r.bottom - base);
+		}
+	}
+	const box = host.getBoundingClientRect();
+	const clip = { top: box.top - base, bottom: box.top - base + (host.clientHeight || box.height) };
+	const labels = gutterLineLabels(rows, clip, cover).map((l) => ({ text: l.text, top: l.top + pad }));
+	return { el, labels, lineHeight };
+}
+
+function writeGutterLines(measured) {
+	// The first lines of Obsidian's table editor tables changed: set their empty markers. Not in the
+	// measure cycle, which may not dispatch.
+	const view = measured.view;
+	const field = view.state.field(nativeTableBlanks, false);
+	if (field) {
+		const now = rangeStarts(field, view.state.doc.length);
+		if (now.length !== measured.starts.length || now.some((p, i) => p !== measured.starts[i])) {
+			setTimeout(() => {
+				try {
+					view.dispatch({ effects: setNativeTableStarts.of(measured.starts) });
+				} catch (e) {
+					// the editor was closed meanwhile
+				}
+			}, 0);
+		}
+	}
+	for (const m of measured.items) {
+		const el = m.el;
+		while (el.children.length > m.labels.length) {
+			el.lastChild.remove();
+		}
+		m.labels.forEach((label, i) => {
+			let d = el.children[i];
+			if (!d) {
+				d = el.ownerDocument.createElement("div");
+				d.className = "tf-gutter-line";
+				el.appendChild(d);
+			}
+			if (d.textContent !== label.text) {
+				d.textContent = label.text;
+			}
+			const top = Math.round(label.top) + "px";
+			if (d.style.top !== top) {
+				d.style.top = top;
+			}
+			const lh = m.lineHeight > 0 ? m.lineHeight + "px" : "";
+			if (d.style.lineHeight !== lh) {
+				d.style.lineHeight = lh;
+			}
+		});
+	}
+}
+
+// Places the labels again when rows may have moved against the gutter: an edit, a change of the
+// block heights, a scrolled pane, or (pinned mode) a scroll of the note.
+const gutterLinesPlugin = ViewPlugin.fromClass(
+	class {
+		constructor(view) {
+			this.view = view;
+			this.onScroll = (evt) => {
+				if (gutterLineEls.size === 0) {
+					return;
+				}
+				const target = evt.target;
+				const pane = target && target.classList && target.classList.contains("tf-pane");
+				if (pane || (target === view.scrollDOM && stickyPinned())) {
+					scheduleGutterLines(view);
+				}
+			};
+			view.scrollDOM.addEventListener("scroll", this.onScroll, { capture: true, passive: true });
+		}
+		update(u) {
+			const blanks = u.state.field(nativeTableBlanks, false);
+			const any = gutterLineEls.size > 0 || (blanks && blanks.size > 0);
+			if (any && (u.docChanged || u.geometryChanged || u.viewportChanged || u.heightChanged)) {
+				scheduleGutterLines(this.view);
+			}
+		}
+		destroy() {
+			this.view.scrollDOM.removeEventListener("scroll", this.onScroll, { capture: true });
+		}
+	}
+);
+
+// The editor extension, or none where Obsidian's CodeMirror has no lineNumberWidgetMarker.
+function tableLineNumbers() {
+	if (!TableLinesMarker || !lineNumberWidgetMarker || typeof lineNumberWidgetMarker.of !== "function") {
+		return [];
+	}
+	// Table Fields' widget, or Obsidian's table editor (any other block widget that starts a table).
+	const marker = lineNumberWidgetMarker.of((view, widget, block) => {
+		if (widget instanceof SmartTableWidget) {
+			return new TableLinesMarker(widget);
+		}
+		return block && startsTable(view.state.doc, block.from) ? new TableLinesMarker({ from: block.from, to: block.to }) : null;
+	});
+	const out = [Prec.highest(marker), gutterLinesPlugin];
+	if (lineNumberMarkers && typeof lineNumberMarkers.compute === "function") {
+		out.push(lineNumberMarkers.compute([smartTableField], blankLineNumbers));
+		out.push(nativeTableBlanks, lineNumberMarkers.from(nativeTableBlanks));
+	}
+	return out;
+}
 
 // The widget DOMs (`.tf-lp-wrap`) not yet cleaned up, so a rebuilt table can take over its old DOM.
 const liveWraps = new Set();

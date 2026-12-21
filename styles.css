@@ -311,6 +311,18 @@ table.tf-sticky.tf-pinned thead th {
 	overflow: auto;
 }
 
+/* Live Preview: each row's source line number in the editor's line-number gutter (gutterLineLabels) */
+.tf-gutter-lines {
+	position: relative;
+	height: 100%;
+}
+
+.tf-gutter-line {
+	position: absolute;
+	right: 0;
+	white-space: nowrap;
+}
+
 /* Column filters: rows the filters hide, the funnel in each header cell, the count line */
 .tf-table tr.tf-filtered {
 	display: none;

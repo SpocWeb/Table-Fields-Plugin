@@ -19,6 +19,19 @@ the widget's Markdown cells get the class `markdown-rendered` (`renderCellMarkdo
 run one passed 2026-12-20 by the user in TestVault (`Table-Fields-Highlight-Probe.md`: orange, red, blue, default as in Reading view);
 deployed 2026-12-20 21:14 from b469f80 into 25 vaults (0 not verified);
 runs two and three: the next real notes with colored highlights in a Table Fields table (also check that links, tags and code in cells look as before).
+Row line numbers in the gutter (user 2026-12-21: "change the rendering of a table to also show the line number in the left gutter"; 
+choices: the real line-number gutter, Live Preview only): `lineNumberWidgetMarker` gives each widget a `TableLinesMarker` 
+whose labels `gutterLineLabels` places at each row's first cell (config and filtered rows skipped, rows under the sticky header or outside the pane hidden), 
+`BlankLineNumber` on the table's first line through `lineNumberMarkers` stops the header number showing twice, a `ResizeObserver` places the labels again; 
+v2 (user's choice B, same day): Obsidian's own table editor gets the same numbers for every Markdown table, plain tables included
+(in Live Preview Obsidian draws every plain table with it, so plain tables are numbered always, Table Fields tables while the cursor is in them):
+the marker also takes any block widget whose first line `startsTable`, rows map by `nativeLineNumbers` (header, then every line after `---`),
+the field `nativeTableBlanks` holds the first lines of the `.cm-table-widget`s each measure finds (`setNativeTableStarts`, dispatched after the measure);
+uncommitted, not deployed; `test/gutter-lines.test.js` and the Live Preview tests 57 pass; 
+run one passed 2026-12-21 14:54 by CDP probe `obsidian-cdp-gutter-lines.js` (AI root probes) on `Table-Fields-Samples.md` and `TestVault/Probe/Gutter-Lines-Plain.md`: 
+16 tables (12 widgets, the cursor in a Table Fields table, 2 plain tables, one without outer pipes), 0 wrong or missing labels, at most 1.2 px off the row's first text line, 0 doubled numbers, 
+the 400-row pane scrolled to 600 px numbered 121 on, a callout's and a code block's lines keep their own numbers; 
+runs two and three: the next real notes with tables and line numbers on (wrapped rows, a filtered table, a scrolled pane, typing in Obsidian's table editor).
 built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK9).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
