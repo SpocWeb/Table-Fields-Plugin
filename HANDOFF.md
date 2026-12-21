@@ -27,11 +27,16 @@ v2 (user's choice B, same day): Obsidian's own table editor gets the same number
 (in Live Preview Obsidian draws every plain table with it, so plain tables are numbered always, Table Fields tables while the cursor is in them):
 the marker also takes any block widget whose first line `startsTable`, rows map by `nativeLineNumbers` (header, then every line after `---`),
 the field `nativeTableBlanks` holds the first lines of the `.cm-table-widget`s each measure finds (`setNativeTableStarts`, dispatched after the measure);
-in 6627359, deployed 2026-12-21 15:02 into 25 vaults (0 not verified; open vaults pick it up after a plugin reload); `test/gutter-lines.test.js` and the Live Preview tests 57 pass; 
+in 6627359, deployed 2026-12-21 15:14 into 52 config folders of 26 vaults (0 not verified; open vaults pick it up after a plugin reload); `test/gutter-lines.test.js` and the Live Preview tests 57 pass; 
 run one passed 2026-12-21 14:54 by CDP probe `obsidian-cdp-gutter-lines.js` (AI root probes) on `Table-Fields-Samples.md` and `TestVault/Probe/Gutter-Lines-Plain.md`: 
 16 tables (12 widgets, the cursor in a Table Fields table, 2 plain tables, one without outer pipes), 0 wrong or missing labels, at most 1.2 px off the row's first text line, 0 doubled numbers, 
 the 400-row pane scrolled to 600 px numbered 121 on, a callout's and a code block's lines keep their own numbers; 
 runs two and three: the next real notes with tables and line numbers on (wrapped rows, a filtered table, a scrolled pane, typing in Obsidian's table editor).
+Correction 2026-12-21 (user found it in GraphTheory): every deploy since about 2026-12-03 reached only `<vault>/.obsidian`,
+but desktop Obsidian runs 15 vaults from `.obsidian.desktop` (`"configDir"` in `%APPDATA%/obsidian/snapshots/<vault id>.snapshot`),
+so the "deployed into N vaults, 0 not verified" lines above were true only for `.obsidian`; those vaults ran a version of 2026-11-26 to 2026-12-03 or none.
+`Deploy-TableFields.ps1` now deploys and verifies every config folder a vault has (`.obsidian`, `.obsidian.desktop`, `.obsidian.ios`);
+redeployed 2026-12-21 15:14 from 6627359: 52 config folders of 26 vaults, 0 not verified; every folder a snapshot names as used is current and enabled.
 built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK9).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
