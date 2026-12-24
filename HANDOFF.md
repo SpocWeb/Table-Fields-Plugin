@@ -42,14 +42,6 @@ Another session works in this repo at the same time (tab padding, 7e9ded9): comm
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
 Obsidian was started again 2026-12-06 18:52 with `--remote-debugging-port=9222` (TestVault open), so the CDP probes connect until it is restarted.
 
-## Answered questions (2026-12-06)
-
-- TestVault `review-syntax-sample 1.md` is no plain duplicate: it holds the user's 2026-12-01 13:11 test edits
-  (a `?@ai` question on "comment", an accepted substitution `2021`). User's choice: keep both.
-- README "## Column sorting": the Click and the Where/When tables got `| __text | __text |` type rows (user's choice, rule 6.4,
-  [L28](../../../_/_AI/skills/ByteSafeEdit/plans/DECISIONS.md#L28)); not padded with `bse md-pad-tables --tabs`,
-  which would also re-pad the two older typed README tables. Uncommitted until the user says so.
-
 ## Intent (user's words)
 
 - "the table jumps down on ticking, it does not stay at the same line with large tables"
@@ -77,8 +69,6 @@ Obsidian was started again 2026-12-06 18:52 with `--remote-debugging-port=9222` 
 
 ## State
 
-- checkbox spellings x/X/_ (ST115, step 20b); deployed 2026-12-07 12:59 from 6de922e into 24 vaults (0 not verified, 0 kept) in aa86e4c, `node --test` 300 pass; not deployed to any vault. 
-- TypeChar aliases and bare `_` (ST75, ST77, NET plan textdb-type-rows step 20) in ff28929, `node --test` 296 pass; not deployed to any vault. 
 - Sticky panes built and probed: spec 16dac4e, P1 01e8c7c, P2-P6 9bd73c3; `npm test` 218 tests, 0 failed, none pending.
   Settled: both modes by setting `stickyMode` (pane default, pinned; SP4, SP7), the keyed cell `__f:<rows>` in the last frozen column (SP5),
   at least one frozen column (SP8), header menu in both views plus a data cell menu in Live Preview (SP9),
@@ -96,7 +86,6 @@ Obsidian was started again 2026-12-06 18:52 with `--remote-debugging-port=9222` 
   the reversed-range fixer runs only in an editor on screen (CF25);
   a sort button sorts at once and closes the popup (CF26); Invert swaps on/off of the lines matching the search, mixed stays (CF27);
   multi-column sort = sort one column after the other, lowest priority first, stable (CF28).
-- The plan body still describes Clear in P4; the change is recorded in CF26-CF29 only, so the plan needs no new listening.
 - Test note `<obsidian-root>/TestVault/Table-Fields-Samples.md` (TestVault is a local git repo without remote, last commit fd7090a):
   section 6 is a 400-row table, section 7 "Filters" expects 4 of 8 rows and holds a reversed `__h:2>5` that must turn into `__h:5>2` in Live Preview,
   section 8 "Frozen panes" is a 15-column table with `__f:2` in Name.
@@ -112,8 +101,6 @@ Obsidian was started again 2026-12-06 18:52 with `--remote-debugging-port=9222` 
   Live Preview: list order (CB1), `ber ma` keeps Berta Mahler and Max Berger, arrows, Enter, Shift+Enter, Escape, a click on an item,
   Enter on a new value, a click outside; Reading view: Enter, Shift+Enter, Escape, a click on an item. Only the target cells changed.
   Insert table (`obsidian-cdp-insert-table.js`) inserts `_Templates/Table-Rows.md` with Combo, Json, Object and List columns, all rendered.
-- Templates: master copies in `templates/` (IT19); `Deploy-TableFields.ps1` now also copies them (IT17, IT21, IT23).
-  Deployed 2026-12-04 22:43 from `17c1704` into 24 vaults, `D:\_\_AI` included (user's call), 0 not verified, 0 `KEPT`.
 - Multi-sort and re-apply sort (2026-12-06, decisions CF30, CF31 in the AI root `skills/ByteSafeEdit/plans/DECISIONS.md#table-column-filters`):
   plain click = sort by one column, Shift/Ctrl/Cmd-click = next "Then by" level; levels stored as `__o:<level>[d]` keyed cells
   (non-enumerable `config.sort`, placed by `withKeyedCells` like `__f:`), header marks ↑1 ↓2; every sort now writes `__o:` cells.
