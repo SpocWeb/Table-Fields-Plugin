@@ -37,6 +37,9 @@ but desktop Obsidian runs 15 vaults from `.obsidian.desktop` (`"configDir"` in `
 so the "deployed into N vaults, 0 not verified" lines above were true only for `.obsidian`; those vaults ran a version of 2026-11-26 to 2026-12-03 or none.
 `Deploy-TableFields.ps1` now deploys and verifies every config folder a vault has (`.obsidian`, `.obsidian.desktop`, `.obsidian.ios`);
 redeployed 2026-12-21 15:14 from 6627359: 52 config folders of 26 vaults, 0 not verified; every folder a snapshot names as used is current and enabled.
+Metadata table and tab padding (2026-12-25, 659e0f4): the leave handler marked a table only for changes inside its data table, 
+so the metadata table above stayed space-padded; it now counts both, and waits while the cursor or focus is in either (`test/tab-padding-leave.test.js`, `npm test` 337 pass). 
+Not probed in Obsidian (it ran with another vault) and not deployed to other vaults; TestVault's plugin folder is a junction to this repo. 
 built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK9).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
