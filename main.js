@@ -5655,7 +5655,8 @@ class SmartTableWidget extends WidgetType {
 
 // The smart tables of a document with their widgets, built once per document object: a move of
 // the cursor or a scroll never re-parses the note, only a change of the text does.
-// Cached as { text, tables: [{ t, from, to, widget }] }; each widget is built on first use.
+// Cached as { text, tables: [{ t, from, to, metaRange, widget }] }; each widget is built on first
+// use. metaRange is the { from, to } of the metadata table above, or null.
 const tableCache = new WeakMap();
 
 function smartTablesOf(state) {
@@ -5668,6 +5669,7 @@ function smartTablesOf(state) {
 			// Replace the table, type rows included; a config comment above stays visible.
 			from: doc.line(t.headerLine + 1).from,
 			to: doc.line(t.lastRowLine + 1).to,
+			metaRange: t.meta ? { from: doc.line(t.meta.start + 1).from, to: doc.line(t.meta.end + 1).to } : null,
 			widget: null,
 		}));
 		entry = { text, tables };
@@ -5916,8 +5918,9 @@ const resumeTablePlugin = ViewPlugin.fromClass(
 const TF_PAD = "tf.pad";
 
 // Splits the edited tables (`dirty`: a position inside each) into those to pad now and those to
-// keep waiting: a table waits while the cursor is in its source or the focus is in Obsidian's
-// editor of it (focusIn(item)); a position no longer inside a smart table is dropped.
+// keep waiting: a table waits while the cursor is in its source or its metadata table's, or the
+// focus is in Obsidian's editor of one of them (focusIn(range)); a position no longer inside a
+// smart table is dropped.
 // tables: smartTablesOf(...).tables. Returns { ready: [table item], keep: [position] }.
 function splitEditedTables(dirty, tables, head, focusIn) {
 	const ready = [];
@@ -5925,15 +5928,16 @@ function splitEditedTables(dirty, tables, head, focusIn) {
 	for (const p of dirty) {
 		const item = tables.find((x) => p >= x.from && p <= x.to);
 		if (!item || ready.includes(item)) continue;
-		if ((head >= item.from && head <= item.to) || focusIn(item)) keep.push(p);
+		const ranges = item.metaRange ? [item.metaRange, item] : [item];
+		if (ranges.some((r) => (head >= r.from && head <= r.to) || focusIn(r))) keep.push(p);
 		else ready.push(item);
 	}
 	return { ready, keep };
 }
 
-// While tabPadding is on: a smart table changed by anything but this plugin (typing, Obsidian's
-// table editor) is padded with tabs again once the cursor and the focus have left it, so the
-// spaces Obsidian's table editor writes do not stay. Tables only passed through stay as they are.
+// While tabPadding is on: a smart table, or the metadata table above it, changed by anything but
+// this plugin (typing, Obsidian's table editor) is padded with tabs again once the cursor and the
+// focus have left both, so the spaces Obsidian's table editor writes do not stay. Tables only passed through stay as they are.
 const tabPadOnLeavePlugin = ViewPlugin.fromClass(
 	class {
 		constructor(view) {
@@ -5950,7 +5954,9 @@ const tabPadOnLeavePlugin = ViewPlugin.fromClass(
 					const tables = smartTablesOf(u.state).tables;
 					u.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
 						for (const item of tables) {
-							if (fromB <= item.to && toB >= item.from && !this.dirty.includes(item.from)) this.dirty.push(item.from);
+							const meta = item.metaRange;
+							const hit = (fromB <= item.to && toB >= item.from) || (meta && fromB <= meta.to && toB >= meta.from);
+							if (hit && !this.dirty.includes(item.from)) this.dirty.push(item.from);
 						}
 					});
 				}
