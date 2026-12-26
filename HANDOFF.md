@@ -19,6 +19,13 @@ the widget's Markdown cells get the class `markdown-rendered` (`renderCellMarkdo
 run one passed 2026-12-20 by the user in TestVault (`Table-Fields-Highlight-Probe.md`: orange, red, blue, default as in Reading view);
 deployed 2026-12-20 21:14 from b469f80 into 25 vaults (0 not verified);
 runs two and three: the next real notes with colored highlights in a Table Fields table (also check that links, tags and code in cells look as before).
+Column alignment in Live Preview (user 2026-12-26: "does not honor column alignments"): 
+header and data cells carry the `align` attribute of their `---` cell (`columnAligns`, `alignWidgetCell`), part of the render key; 
+an explicit marker wins over the alignment of the column's type, a plain `---` leaves it to the type; 
+run one passed 2026-12-26 over the DevTools port on copies (Inference chapter 06 and a table with every form, both views; `npm test` 340 pass); 
+in 58a3330, deployed 2026-12-26 13:28 (see below), user ok in chat; 
+runs two and three: the next real notes with aligned columns; 
+seen there, older and unchanged: under a plain `---` Reading view shows typed number and checkbox cells on the left, Live Preview right and centered. 
 Row line numbers in the gutter (user 2026-12-21: "change the rendering of a table to also show the line number in the left gutter"; 
 choices: the real line-number gutter, Live Preview only): `lineNumberWidgetMarker` gives each widget a `TableLinesMarker` 
 whose labels `gutterLineLabels` places at each row's first cell (config and filtered rows skipped, rows under the sticky header or outside the pane hidden), 
@@ -40,6 +47,12 @@ redeployed 2026-12-21 15:14 from 6627359: 52 config folders of 26 vaults, 0 not 
 Metadata table and tab padding (2026-12-25, 659e0f4): the leave handler marked a table only for changes inside its data table, 
 so the metadata table above stayed space-padded; it now counts both, and waits while the cursor or focus is in either (`test/tab-padding-leave.test.js`, `npm test` 337 pass). 
 Deployed 2026-12-25 from 66f6f8e into 54 config folders of 27 vaults, the new tutorial vault Inference included (0 not verified); not probed in Obsidian (it ran with another vault), so run one is the next edit in a metadata table; TestVault's plugin folder is a junction to this repo. 
+Centered checkbox columns (2026-12-26, TT19 in the AI root `skills/ByteSafeEdit/plans/DECISIONS.md#decision-table-tabs`, a103bf9): `impliedAlign` gives a checkbox column under a plain `---` the cell `:-:`, 
+as a number column gets `-:`; an explicit alignment stays (`npm test` 338 pass, byte-equal to `bse md-pad-tables --tabs`). 
+Not probed by machine; probe note `TestVault/Table-Fields-Checkbox-Align-Probe.md` (TestVault runs it through its junction after a plugin reload); 
+deployed 2026-12-26 13:28 from 58a3330 into 54 config folders of 27 vaults (0 not verified) and by hand into 3 the script does not reach 
+(`_heuerm` `.obsidian.desktop` and `.obsidian.ios`, `Obsidian.SpocWeb/journals` `.obsidian.ios`); open vaults pick it up after an Obsidian restart or plugin reload; 
+`bse` with TT19 is deployed since 2026-12-26 13:05, which `md-mirror --keep-ticks` needs before the vaults get this version. 
 built without a plan: `DECISIONS.md#combo-column` (CB1-CB4), `#table-insert-template` (IT1-IT23), `#json-column` (JS1-JS9), `#primary-key` (PK1-PK9).
 Another session works in this repo at the same time (tab padding, 7e9ded9): commit only your own hunks.
 In the AI root another session left uncommitted edits (`DECISIONS.md` row FF61, `plans/md-style.md`, `CellHygieneListTests.cs`, `state/mcp-discover-verdicts.json`): never commit them with your work.
