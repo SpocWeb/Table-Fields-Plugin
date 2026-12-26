@@ -72,6 +72,28 @@ test("the render key ignores cell texts but sees a type change", () => {
 	assert.notStrictEqual(renderKeyOf(a), renderKeyOf(c));
 });
 
+test("the widget's cells carry the alignment of the --- row, as in Reading view", () => {
+	const aligned = TABLE.map((l) => (l.startsWith("| ----") ? "| ---: | :--: |" : l));
+	const widget = widgetOf(aligned);
+	assert.deepStrictEqual(plain(widget.data.aligns), ["right", "center"]);
+	assert.deepStrictEqual(plain(ctx.columnAligns("| --- | :-- | :-: | --: |")), ["", "left", "center", "right"]);
+	assert.deepStrictEqual(plain(ctx.columnAligns("| -\t| :-\t| :-:\t|   -:|")), ["", "left", "center", "right"]);
+	const attributes = {};
+	const cell = { setAttribute: (name, value) => { attributes[name] = value; } };
+	ctx.alignWidgetCell(cell, "");
+	assert.deepStrictEqual(attributes, {});
+	ctx.alignWidgetCell(cell, "right");
+	assert.deepStrictEqual(attributes, { align: "right" });
+});
+
+test("a changed alignment builds the table anew, the width of the --- cells does not", () => {
+	const oldWidget = widgetOf(TABLE);
+	const aligned = widgetOf(TABLE.map((l) => (l.startsWith("| ----") ? "| ---- | ---: |" : l)));
+	const longer = widgetOf(TABLE.map((l) => (l.startsWith("| ----") ? "| ------ | - |" : l)));
+	assert.strictEqual(aligned.updateDOM(fakeDom(oldWidget), {}), false);
+	assert.strictEqual(longer.updateDOM(fakeDom(oldWidget), {}), true);
+});
+
 // A fake widget DOM: tbody rows of fake cells, as toDOM would have built them.
 function fakeDom(widget) {
 	const rows = widget.data.rows.map((r) => ({

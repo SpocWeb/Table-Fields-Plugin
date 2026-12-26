@@ -222,7 +222,21 @@
 .tf-lp-table th {
 	background: var(--background-secondary);
 	font-weight: var(--font-semibold);
+}
+
+/* A column under a plain --- ; the others carry the alignment of their --- cell (alignWidgetCell),
+   which wins over the alignment of the column's type */
+.tf-lp-table th:not([align]),
+.tf-lp-table td[align="left"] {
 	text-align: left;
+}
+
+.tf-lp-table td[align="center"] {
+	text-align: center;
+}
+
+.tf-lp-table td[align="right"] {
+	text-align: right;
 }
 
 .tf-lp-table th.tf-th {

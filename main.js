@@ -4713,7 +4713,7 @@ function widgetCell(view, dom, row, col) {
 }
 
 // The part of a widget's data that decides how its cells look: the columns' names, types,
-// options, tooltips and float decimals. Two widgets with the same key draw equal cells equally.
+// options, tooltips, float decimals and alignment. Two widgets with the same key draw equal cells equally.
 function renderKeyOf(data) {
 	if (data.renderKey === undefined) {
 		data.renderKey = renderKeyText(data);
@@ -4722,7 +4722,24 @@ function renderKeyOf(data) {
 }
 
 function renderKeyText(data) {
-	return data.config.cols.map((c) => [c.name, c.type, (c.options || []).join("\u0001"), headerTooltip(c), c.decimals === undefined ? "" : c.decimals].join("\u0002")).join("\u0003");
+	return data.config.cols.map((c, i) => [c.name, c.type, (c.options || []).join("\u0001"), headerTooltip(c), c.decimals === undefined ? "" : c.decimals, (data.aligns || [])[i] || ""].join("\u0002")).join("\u0003");
+}
+
+// The align attribute of each column of a --- line, as Obsidian writes it in Reading view:
+// "left" (:--), "center" (:-:), "right" (--:), or "" (---, no attribute).
+function columnAligns(delimiterLine) {
+	return splitRowCells(delimiterLine).map((c) => {
+		const align = delimiterAlign(c);
+		return align === "left" ? "" : align === "start" ? "left" : align;
+	});
+}
+
+// Aligns a header or data cell of the widget like Obsidian's own table. styles.css lets the attribute
+// win over the classes of typed cells (tf-cell-right, tf-cell-center): they align a column under a plain --- only.
+function alignWidgetCell(cell, align) {
+	if (align) {
+		cell.setAttribute("align", align);
+	}
 }
 
 // The cells to draw again when a widget's rows change from oldRows to newRows (same count):
@@ -4761,6 +4778,7 @@ function renderWidgetRow(wrap, view, row, k) {
 		const td = activeDocument.createElement("td");
 		td.setAttribute(ROW_ATTR, String(k));
 		td.setAttribute(COL_ATTR, String(colIndex));
+		alignWidgetCell(td, wrap.tfWidget.data.aligns[colIndex]);
 		fillWidgetCell(wrap, view, td, k, colIndex, cell);
 		tr.appendChild(td);
 	});
@@ -5483,6 +5501,7 @@ class SmartTableWidget extends WidgetType {
 			th.classList.add("tf-th");
 			th.setAttribute(ROW_ATTR, "-1");
 			th.setAttribute(COL_ATTR, String(colIndex));
+			alignWidgetCell(th, this.data.aligns[colIndex]);
 			const tip = headerTooltip(col);
 			th.setAttr("title", (tip !== "" ? tip + "\n" : "") + "Right-click to set column type or sort");
 			th.addEventListener("contextmenu", (evt) => {
@@ -5709,7 +5728,8 @@ function widgetOf(state, entry, item) {
 	const typeMark = t.marked ? CONFIG_MARK : "";
 	const headerLine = doc.line(t.headerLine + 1);
 	const headerCells = getCellRanges(headerLine.text, headerLine.from);
-	const data = { config: t.config, signature, configRange, typeCells, typeMark, headerCells, from, to, headerLine: t.headerLine, table: t };
+	const aligns = columnAligns(doc.line(t.headerLine + 2).text);
+	const data = { config: t.config, signature, configRange, typeCells, typeMark, headerCells, aligns, from, to, headerLine: t.headerLine, table: t };
 	let rows = null;
 	Object.defineProperty(data, "rows", {
 		enumerable: true,
