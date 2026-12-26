@@ -39,9 +39,9 @@ const { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } = require(
 /* ------------------------------ settings ------------------------------ */
 
 // tabPadding ("Save space using Tabs"): when the plugin writes a table, it is maximally compressed
-// (tabPadRow): a left-aligned cell is its text and one tab, a centered one gets half its spare
-// width as spaces before, a right-aligned one (--:, which number columns get) is padded on the left
-// and closed by the pipe directly; the --- row holds the minimal cells.
+// (tabPadRow): a left-aligned cell is its text and one tab, a centered one (:-:, which checkbox
+// columns get) gets half its spare width as spaces before, a right-aligned one (--:, which number
+// columns get) is padded on the left and closed by the pipe directly; the --- row holds the minimal cells.
 // filterMaxValues: above this many distinct values a number, date or timespan column's filter
 // popup shows ranges instead of single values.
 // stickyHeader: every smart table's header is sticky (else only tables with `__f`); stickyMode
@@ -3829,15 +3829,26 @@ function delimiterAlign(cell) {
 	return lead && trail ? "center" : trail ? "right" : lead ? "start" : "left";
 }
 
+// The alignment a column under a plain --- gets: its type decides, "right" for a number type and
+// "center" for checkbox (TT19); a column of another type goes by its non-empty data cells `data`,
+// all numbers "right", all [ ] or [x] "center", else "left".
+function impliedAlign(type, data) {
+	if (NUMBER_TYPES.includes(type)) return "right";
+	if (type === "checkbox") return "center";
+	if (data.length === 0) return "left";
+	if (data.every((c) => NUMBER_CELL_RE.test(c))) return "right";
+	return data.every((c) => CHECKBOX_RE.test(c)) ? "center" : "left";
+}
+
 // The tab-padded lines start..end (header, --- row, body) of one table, as a Map line -> text
-// (format: tabPadRow). The --- row decides a column's alignment; a number column (its index in
-// `typedRight`, or all its non-empty data cells numbers: body lines not in `configLines`, -
-// counted as empty) under a plain --- becomes right-aligned and gets -: (TT15, TT17). The width of
-// a right or centered column is its longest cell of the header and body, at least its minimal
-// --- cell (2 for -:, 3 for :-:).
-// In a right-aligned column of `decimalCols` (float) the number cells are also decimal-aligned:
+// (format: tabPadRow). The --- row decides a column's alignment; a column under a plain --- gets the
+// one its type in `types` (by column index) or its data cells imply (impliedAlign; data: body lines not
+// in `configLines`, - counted as empty): a number column -:, a checkbox column :-: (TT15, TT17, TT19).
+// The width of a right or centered column is its longest cell of the header and body, at least its
+// minimal --- cell (2 for -:, 3 for :-:).
+// In a right-aligned column of type float the number cells are also decimal-aligned:
 // whole parts right-aligned, decimal marks in one place, decimals padded on the right with spaces.
-function tabPadTableLines(lines, start, end, typedRight, configLines, decimalCols = new Set()) {
+function tabPadTableLines(lines, start, end, types, configLines) {
 	const cells = new Map();
 	for (let ln = start; ln <= end; ln++) cells.set(ln, splitRowCells(lines[ln]));
 	const columns = Math.max(0, ...Array.from(cells.values(), (c) => c.length));
@@ -3845,16 +3856,12 @@ function tabPadTableLines(lines, start, end, typedRight, configLines, decimalCol
 	for (let i = 0; i < columns; i++) {
 		let align = delimiterAlign(cells.get(start + 1)[i]);
 		if (align === "left") {
-			let number = typedRight.has(i);
-			if (!number) {
-				const data = [];
-				for (let ln = start + 2; ln <= end; ln++) {
-					const c = cells.get(ln)[i] || "";
-					if (!configLines.has(ln) && c !== "" && c !== NO_OPTION) data.push(c);
-				}
-				number = data.length > 0 && data.every((c) => NUMBER_CELL_RE.test(c));
+			const data = [];
+			for (let ln = start + 2; ln <= end; ln++) {
+				const c = cells.get(ln)[i] || "";
+				if (!configLines.has(ln) && c !== "" && c !== NO_OPTION) data.push(c);
 			}
-			if (number) align = "right";
+			align = impliedAlign(types[i], data);
 		}
 		if (align === "left" || align === "start") {
 			specs.set(i, { align, width: 0 });
@@ -3864,7 +3871,7 @@ function tabPadTableLines(lines, start, end, typedRight, configLines, decimalCol
 		for (let ln = start; ln <= end; ln++) {
 			if (ln !== start + 1) width = Math.max(width, (cells.get(ln)[i] || "").length);
 		}
-		if (align === "center" || !decimalCols.has(i)) {
+		if (align === "center" || types[i] !== "float") {
 			specs.set(i, { align, width });
 			continue;
 		}
@@ -3891,7 +3898,7 @@ function tabPadTableLines(lines, start, end, typedRight, configLines, decimalCol
 
 // The lines with tab padding (tabPadTableLines) in every smart table that a touched line range
 // [first, last] (0-based, inclusive) overlaps: header to last row, and its metadata table above
-// (number columns found by content there). A touched config comment above also counts, but the
+// (number and checkbox columns found by content there). A touched config comment above also counts, but the
 // comment itself is not changed.
 // Returns { lines, changed } (a new array of the same length, changed line indices ascending).
 function tabPadTouchedTables(lines, touched) {
@@ -3901,16 +3908,9 @@ function tabPadTouchedTables(lines, touched) {
 		const ranges = [[t.headerLine, t.lastRowLine]].concat(t.meta ? [[t.meta.start, t.meta.end]] : []);
 		const hit = ranges.concat(t.comment ? [[t.comment.start, t.comment.end]] : []);
 		if (!hit.some(([a, b]) => touched.some(([c, d]) => c <= b && a <= d))) continue;
-		const typedRight = new Set();
-		t.config.cols.forEach((c, i) => {
-			if (NUMBER_TYPES.includes(c.type)) typedRight.add(i);
-		});
-		const floats = new Set();
-		t.config.cols.forEach((c, i) => {
-			if (c.type === "float") floats.add(i);
-		});
-		const padded = [tabPadTableLines(lines, t.headerLine, t.lastRowLine, typedRight, new Set(t.configLines), floats)];
-		if (t.meta) padded.push(tabPadTableLines(lines, t.meta.start, t.meta.end, new Set(), new Set()));
+		const types = t.config.cols.map((c) => c.type);
+		const padded = [tabPadTableLines(lines, t.headerLine, t.lastRowLine, types, new Set(t.configLines))];
+		if (t.meta) padded.push(tabPadTableLines(lines, t.meta.start, t.meta.end, [], new Set()));
 		for (const m of padded) {
 			for (const [ln, text] of m) {
 				if (text !== lines[ln]) {
@@ -6555,7 +6555,7 @@ class TableFieldsSettingTab extends PluginSettingTab {
 				"its text and one tab (|text<Tab>|), a centered one gets half its spare width as spaces before, " +
 				"a right-aligned one is padded on the left and closed by the | directly (|   12.50|). The --- row " +
 				"decides the alignment and holds only -, :-, :-: or -:; number columns (int, float, currency, " +
-				"percentage, timespan or only numbers) under a plain --- get -:. Smaller files whose columns still line up " +
+				"percentage, timespan or only numbers) under a plain --- get -:, checkbox columns :-:. Smaller files whose columns still line up " +
 				"in an elastic-tabstop (Rubberband) editor. A table you edit (Obsidian's table editor pads it with spaces) gets its tabs " +
 				"back when you leave it. Tables you do not edit stay as they are."
 			)

@@ -626,6 +626,9 @@ The `---` row decides each column's alignment:
   so Obsidian shows it right-aligned too. An explicit `:-` or `:-:` stays.
   In a `float` column the decimal separators line up too: `|  1.5  |`, `| 12.25 |`, `|  0.125|`;
   the values themselves are never changed.
+- **Checkbox columns become centered**: a column under a plain `---` whose type is `checkbox` (`__`, `__box`, `__x`),
+  or whose data cells are all `[ ]` or `[x]` (`-` and empty cells do not count), gets `:-:`,
+  so Obsidian shows it centered too. An explicit `:-` or `-:` stays.
 - **The `---` row** holds the minimal cells `-`, `:-` and `:-:`, each followed by a tab,
   and `-:` padded on the left to the column's width (`|        -:|`).
   Obsidian reads these single-dash cells in Live Preview and Reading view.
@@ -649,10 +652,10 @@ After a checkbox click, the file holds:
 
 ```text
 |     Task→|Status→|    Amount|       Share|Done→|
-|:-:→|-→|        -:|          -:|-→|
-|    __text→|__select→|__currency|__percentage|__→|
-|      -→|__Todo→|     __EUR|           -|-→|
-|      -→|__Done→|         -|           -|-→|
+|:-:→|-→|        -:|          -:|:-:→|
+|    __text→|__select→|__currency|__percentage| __→|
+|      -→|__Todo→|     __EUR|           -| -→|
+|      -→|__Done→|         -|           -| -→|
 |  Draft PRD→|Done→|   1200.00|         60%|[x]→|
 |Review designs→|Todo→|      59.5|            |[ ]→|
 ```
@@ -660,15 +663,16 @@ After a checkbox click, the file holds:
 `Task` is centered by its `:-:` cell.
 `Amount` (currency) and `Share` (percentage) are number columns under a plain `---`,
 so they get `-:` and are right-aligned to their widest cell, which here is the type cell, and need no tab.
-The table shrinks from 422 to 334 characters.
+`Done` is a checkbox column under a plain `---`, so it gets `:-:` and is centered.
+The table shrinks from 422 to 339 characters.
 An elastic-tabstop editor shows it as:
 
 ```text
 |     Task      |Status   |    Amount|       Share|Done |
-|:-:            |-        |        -:|          -:|-    |
-|    __text     |__select |__currency|__percentage|__   |
-|      -        |__Todo   |     __EUR|           -|-    |
-|      -        |__Done   |         -|           -|-    |
+|:-:            |-        |        -:|          -:|:-:  |
+|    __text     |__select |__currency|__percentage| __  |
+|      -        |__Todo   |     __EUR|           -| -   |
+|      -        |__Done   |         -|           -| -   |
 |  Draft PRD    |Done     |   1200.00|         60%|[x]  |
 |Review designs |Todo     |      59.5|            |[ ]  |
 ```
@@ -699,7 +703,7 @@ After a checkbox click, both tables are rewritten:
 |Done→|box→|→|     |reviewed by me→|
 
 |Run→|Cost|Code→|Done→|
-|-→|  -:|-→|-→|
+|-→|  -:|-→|:-:→|
 |first→| 4.2|7→|[ ]→|
 |second→|  12|x1→|[x]→|
 |third→|   -|9→|[ ]→|
@@ -708,6 +712,7 @@ After a checkbox click, both tables are rewritten:
 `Cost` holds only numbers (and a `-`), so it is right-aligned although it has no type.
 `Scale` in the metadata table is right-aligned for the same reason.
 `Code` stays left-aligned because `x1` is not a number.
+`Done` is a checkbox column by its type in the metadata table, so it is centered.
 
 ### What stays as it is
 

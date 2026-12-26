@@ -113,6 +113,32 @@ test("the --- row decides the alignment, a number column under --- becomes --:",
 	]);
 });
 
+// Under a plain ---: Done typed checkbox (an *optional* cell does not matter), Seen untyped with only
+// checkboxes (and a - and an empty cell), Mixed untyped with other text. Kept has an explicit :--.
+const BOXES = [
+	"| Step | Finished | Seen it | Mixed | Kept |", // 0
+	"| --- | --- | --- | --- | :-- |", // 1
+	"| __text | __ | | | __box |", // 2
+	"| a | [ ] | [x] | [x] | [ ] |", // 3
+	"| b | *optional* | - | no | [x] |", // 4
+	"| c | [X] | | [ ] | [ ] |", // 5
+];
+
+test("a checkbox column under a plain --- becomes centered and gets :-:, an explicit :-- stays (TT19)", () => {
+	const { lines } = tabPadTouchedTables(BOXES, [[3, 3]]);
+	assert.deepStrictEqual(plain(lines), [
+		"|Step\t| Finished\t|Seen it\t|Mixed\t|Kept\t|",
+		"|-\t|:-:\t|:-:\t|-\t|:-\t|",
+		"|__text\t|    __\t|\t|\t|__box\t|",
+		"|a\t|   [ ]\t|  [x]\t|[x]\t|[ ]\t|",
+		"|b\t|*optional*\t|   -\t|no\t|[x]\t|",
+		"|c\t|   [X]\t|\t|[ ]\t|[ ]\t|",
+	]);
+	assert.deepStrictEqual(plain(tabPadTouchedTables(lines, [[3, 3]]).changed), []);
+	const t = plugin.findSmartTables(lines.join("\n"))[0];
+	assert.deepStrictEqual(Array.from(t.config.cols, (c) => c.type), ["text", "checkbox", "text", "text", "checkbox"]);
+});
+
 test("a right-aligned table is unchanged by a second pass and still parses", () => {
 	const once = tabPadTouchedTables(NUMBERS, [[4, 4]]).lines;
 	assert.deepStrictEqual(plain(tabPadTouchedTables(once, [[4, 4]]).changed), []);
@@ -308,7 +334,7 @@ test("the mark command writes the whole table padded, with its new type row", ()
 	try {
 		const editor = fakeEditor(["| Task | Done |", "| ---- | ---- |", "| a    | [x]  |"].join("\n"));
 		plugin.module.exports.prototype.markTableAsSmart.call({}, editor);
-		assert.strictEqual(editor.text(), ["|Task\t|Done\t|", "|-\t|-\t|", "|__text\t|__x\t|", "|a\t|[x]\t|"].join("\n"));
+		assert.strictEqual(editor.text(), ["|Task\t|Done\t|", "|-\t|:-:\t|", "|__text\t|__x\t|", "|a\t|[x]\t|"].join("\n"));
 	} finally {
 		setTabPadding(false);
 	}
